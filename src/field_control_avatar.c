@@ -717,14 +717,12 @@ static void UpdateHappinessStepCounter(void)
     }
 }
 
-// Counts down VAR_EVANLYN_LOCK_STEPS (set to 512 by GiveMonToPlayer, pokemon.c, at the moment a
-// rogue mon -- BATTLE_TYPE_EVANLYN -- is caught) once per overworld step, unlocking it for battle
-// once it hits 0. Only does anything while a rogue mon is actually locked, so it's a no-op the
-// rest of the game.
+// Counts down VAR_EVANLYN_LOCK_STEPS (set to 512 by GiveMonToPlayer, pokemon.c) only while the
+// rogue mon is actually in the party -- boxed steps don't count, same as her friendship gain.
 static void UpdateRogueMonLockStepCounter(void)
 {
     u16 stepsRemaining = VarGet(VAR_EVANLYN_LOCK_STEPS);
-    if (stepsRemaining != 0)
+    if (stepsRemaining != 0 && GetRogueMonPartySlot() >= 0)
         VarSet(VAR_EVANLYN_LOCK_STEPS, stepsRemaining - 1);
 }
 
