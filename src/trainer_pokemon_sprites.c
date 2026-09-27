@@ -74,7 +74,7 @@ static bool16 DecompressPic_HandleDeoxys(u16 species, u32 personality, bool8 isF
     return DecompressPic(species, personality, isFrontPic, dest, isTrainer, FALSE);
 }
 
-void LoadPicPaletteByTagOrSlot(u16 species, u32 otId, u32 personality, u8 paletteSlot, u16 paletteTag, bool8 isTrainer)
+void LoadPicPaletteByTagOrSlot(u16 species, u32 otId, u32 personality, u8 paletteSlot, u16 paletteTag, bool8 isTrainer, bool8 isFrontPic)
 {
     if (!isTrainer)
     {
@@ -91,33 +91,39 @@ void LoadPicPaletteByTagOrSlot(u16 species, u32 otId, u32 personality, u8 palett
     }
     else
     {
+        // Back pics need gTrainerBackPicPaletteTable, not the front-pic table — the graphics
+        // loader above (DecompressPic) already branches on isFrontPic for this same reason.
+        const struct CompressedSpritePalette *palTable = isFrontPic ? gTrainerFrontPicPaletteTable : gTrainerBackPicPaletteTable;
+
         if (paletteTag == TAG_NONE)
         {
             sCreatingSpriteTemplate.paletteTag = TAG_NONE;
-            LoadCompressedPalette(gTrainerFrontPicPaletteTable[species].data, OBJ_PLTT_ID(paletteSlot), PLTT_SIZE_4BPP);
+            LoadCompressedPalette(palTable[species].data, OBJ_PLTT_ID(paletteSlot), PLTT_SIZE_4BPP);
         }
         else
         {
             sCreatingSpriteTemplate.paletteTag = paletteTag;
-            LoadCompressedSpritePalette(&gTrainerFrontPicPaletteTable[species]);
+            LoadCompressedSpritePalette(&palTable[species]);
         }
     }
 }
 
-void LoadPicPaletteBySlot(u16 species, u32 otId, u32 personality, u8 paletteSlot, bool8 isTrainer)
+void LoadPicPaletteBySlot(u16 species, u32 otId, u32 personality, u8 paletteSlot, bool8 isTrainer, bool8 isFrontPic)
 {
     if (!isTrainer)
         LoadCompressedPalette(GetMonSpritePalFromSpeciesAndPersonality(species, otId, personality), BG_PLTT_ID(paletteSlot), PLTT_SIZE_4BPP);
     else
-        LoadCompressedPalette(gTrainerFrontPicPaletteTable[species].data, BG_PLTT_ID(paletteSlot), PLTT_SIZE_4BPP);
+        LoadCompressedPalette((isFrontPic ? gTrainerFrontPicPaletteTable : gTrainerBackPicPaletteTable)[species].data, BG_PLTT_ID(paletteSlot), PLTT_SIZE_4BPP);
 }
 
-void AssignSpriteAnimsTable(bool8 isTrainer)
+void AssignSpriteAnimsTable(bool8 isTrainer, u16 species, bool8 isFrontPic)
 {
     if (!isTrainer)
         sCreatingSpriteTemplate.anims = gAnims_MonPic;
+    else if (isFrontPic)
+        sCreatingSpriteTemplate.anims = gTrainerFrontAnimsPtrTable[species];
     else
-        sCreatingSpriteTemplate.anims = gTrainerFrontAnimsPtrTable[0];
+        sCreatingSpriteTemplate.anims = gTrainerBackAnimsPtrTable[species];
 }
 
 u16 CreatePicSprite(u16 species, u32 otId, u32 personality, bool8 isFrontPic, s16 x, s16 y, u8 paletteSlot, u16 paletteTag, bool8 isTrainer, bool8 ignoreDeoxys)
@@ -158,11 +164,11 @@ u16 CreatePicSprite(u16 species, u32 otId, u32 personality, bool8 isFrontPic, s1
     }
     sCreatingSpriteTemplate.tileTag = TAG_NONE;
     sCreatingSpriteTemplate.oam = &sOamData_Normal;
-    AssignSpriteAnimsTable(isTrainer);
+    AssignSpriteAnimsTable(isTrainer, species, isFrontPic);
     sCreatingSpriteTemplate.images = images;
     sCreatingSpriteTemplate.affineAnims = gDummySpriteAffineAnimTable;
     sCreatingSpriteTemplate.callback = DummyPicSpriteCallback;
-    LoadPicPaletteByTagOrSlot(species, otId, personality, paletteSlot, paletteTag, isTrainer);
+    LoadPicPaletteByTagOrSlot(species, otId, personality, paletteSlot, paletteTag, isTrainer, isFrontPic);
     spriteId = CreateSprite(&sCreatingSpriteTemplate, x, y, 0);
     if (paletteTag == TAG_NONE)
         gSprites[spriteId].oam.paletteNum = paletteSlot;
@@ -209,7 +215,7 @@ static u16 LoadPicSpriteInWindow(u16 species, u32 otId, u32 personality, bool8 i
     if (DecompressPic_HandleDeoxys(species, personality, isFrontPic, (u8 *)GetWindowAttribute(windowId, WINDOW_TILE_DATA), FALSE))
         return 0xFFFF;
 
-    LoadPicPaletteBySlot(species, otId, personality, paletteSlot, isTrainer);
+    LoadPicPaletteBySlot(species, otId, personality, paletteSlot, isTrainer, isFrontPic);
     return 0;
 }
 
@@ -221,7 +227,7 @@ u16 CreateTrainerCardSprite(u16 species, u32 otId, u32 personality, bool8 isFron
     if (framePics && !DecompressPic_HandleDeoxys(species, personality, isFrontPic, framePics, isTrainer))
     {
         BlitBitmapRectToWindow(windowId, framePics, 0, 0, 0x40, 0x40, destX, destY, 0x40, 0x40);
-        LoadPicPaletteBySlot(species, otId, personality, paletteSlot, isTrainer);
+        LoadPicPaletteBySlot(species, otId, personality, paletteSlot, isTrainer, isFrontPic);
         Free(framePics);
         return 0;
     }

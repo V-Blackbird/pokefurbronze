@@ -1623,6 +1623,22 @@ static void OpponentHandleIntroSlide(void)
     OpponentBufferExecCompleted();
 }
 
+// Same as OpponentHandleIntroTrainerBallThrow below, minus the trainer-portrait slide-away --
+// used by the BATTLE_TYPE_ROGUE intro (battle_main.c), which never creates a trainer sprite
+// for this battler in the first place (see that intro branch's own comment for why). Confirmed
+// StartSendOutAnim/Task_StartSendOutAnim itself has no dependency on a trainer sprite existing --
+// it builds the opponent mon sprite and ball-open animation purely from this battler's own party
+// data, positioned via its own standard field coordinates.
+void StartOpponentMonSendOutAnimNoTrainer(u8 battlerId)
+{
+    u8 taskId = CreateTask(Task_StartSendOutAnim, 5);
+    gTasks[taskId].data[0] = battlerId;
+    if (gBattleSpritesDataPtr->healthBoxesData[battlerId].partyStatusSummaryShown)
+        gTasks[gBattlerStatusSummaryTaskId[battlerId]].func = Task_HidePartyStatusSummary;
+    gBattleSpritesDataPtr->animationData->introAnimActive = TRUE;
+    gBattlerControllerFuncs[battlerId] = OpponentDummy;
+}
+
 static void OpponentHandleIntroTrainerBallThrow(void)
 {
     u8 paletteNum;

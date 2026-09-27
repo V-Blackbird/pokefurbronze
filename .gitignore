@@ -37,6 +37,7 @@
 *.til
 .fuse*
 .idea/
+.claude/
 Thumbs.db
 build/
 cmake-build-*

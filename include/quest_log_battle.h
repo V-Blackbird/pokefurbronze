@@ -5,5 +5,6 @@
 
 void TrySetQuestLogBattleEvent(void);
 void TrySetQuestLogLinkBattleEvent(void);
+void CaptureLatestBattleMilestoneData(void);
 
 #endif // GUARD_QUEST_LOG_BATTLE_H

@@ -10863,3 +10863,14 @@ static const struct TrainerMonNoItemDefaultMoves sParty_CueBallPaxton[] = {
         .species = SPECIES_MUK,
     },
 };
+
+// Master Ball visual is restored separately in CB2_InitBattleInternal (ITEM_CUSTOM_MOVES has no .pokeball field).
+static const struct TrainerMonItemCustomMoves sParty_Evanlyn[] = {
+    {
+        .iv = 0,
+        .lvl = 1,
+        .species = SPECIES_EVANLYN,
+        .heldItem = ITEM_SITRUS_BERRY,
+        .moves = {MOVE_PSYCHIC, MOVE_EXTRASENSORY, MOVE_BITE, MOVE_CALM_MIND},
+    },
+};

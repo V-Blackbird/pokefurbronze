@@ -32,6 +32,7 @@
 #include "constants/union_room.h"
 #include "constants/trade.h"
 #include "constants/quest_log.h"
+#include "constants/quest_log_milestones.h"
 #include "constants/daycare.h"
 #include "constants/easy_chat.h"
 #include "constants/trainer_card.h"
@@ -1236,6 +1237,29 @@ EventScript_VsSeekerChargingDone::
 	special VsSeekerResetObjectMovementAfterChargeComplete
 	releaseall
 	end
+
+@ A rogue mon's (BATTLE_TYPE_EVANLYN) step-lock and friendship-goal milestones -- triggered from
+@ TryStartStepCountScript (field_control_avatar.c), same as EventScript_EggHatch/VsSeeker/FieldPoison
+@ above. gStringVar1 is already buffered with her nickname by the C side before either script runs.
+EventScript_RogueMonCalmedDown::
+	lockall
+	msgbox Text_RogueMonCalmedDown
+	releaseall
+	end
+
+EventScript_RogueMonTamed::
+	lockall
+	msgbox Text_RogueMonTamed
+	releaseall
+	end
+
+Text_RogueMonCalmedDown::
+	.string "It seems like {STR_VAR_1}\n"
+	.string "calmed down a bit...$"
+
+Text_RogueMonTamed::
+	.string "It seems like {STR_VAR_1}\n"
+	.string "started to like you...$"
 
 Common_EventScript_UnionRoomAttendant::
 	call CableClub_EventScript_UnionRoomAttendant

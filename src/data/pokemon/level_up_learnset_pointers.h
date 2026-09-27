@@ -419,6 +419,7 @@ const u16 *const gLevelUpLearnsets[NUM_SPECIES] =
     [SPECIES_GILANG] = sGlaceonLevelUpLearnset,
     [SPECIES_EVEREST] = sEeveeLevelUpLearnset,
     [SPECIES_EVERESTL] = sLeafeonLevelUpLearnset,
+    [SPECIES_EVANLYN] = sEspeonLevelUpLearnset,
     [SPECIES_LEAFEON] = sLeafeonLevelUpLearnset,
     [SPECIES_GLACEON] = sGlaceonLevelUpLearnset,
 };

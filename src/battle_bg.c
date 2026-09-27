@@ -660,7 +660,7 @@ static void LoadBattleTerrainEntryGfx(u16 terrain)
     LZDecompressVram(sBattleTerrainTable[terrain].entryTilemap, (void *)BG_SCREEN_ADDR(28));
 }
 
-// Unused
+// Used by quest_log_milestone_battle.c to load a terrain background outside of a real battle.
 void GetBattleTerrainGfxPtrs(u8 terrain, const u32 **tilesPtr, const u32 **mapPtr, const u32 **palPtr)
 {
     if (terrain > BATTLE_TERRAIN_PLAIN)

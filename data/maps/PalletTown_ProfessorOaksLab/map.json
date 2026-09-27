@@ -84,7 +84,7 @@
       "movement_range_y": 1,
       "trainer_type": "TRAINER_TYPE_NONE",
       "trainer_sight_or_berry_tree_id": "0",
-      "script": "PalletTown_ProfessorOaksLab_EventScript_BulbasaurBall",
+      "script": "KailoLabYard_EventScript_BulbasaurBall",
       "flag": "FLAG_HIDE_BULBASAUR_BALL"
     },
     {
@@ -99,7 +99,7 @@
       "movement_range_y": 1,
       "trainer_type": "TRAINER_TYPE_NONE",
       "trainer_sight_or_berry_tree_id": "0",
-      "script": "PalletTown_ProfessorOaksLab_EventScript_SquirtleBall",
+      "script": "KailoLabYard_EventScript_SquirtleBall",
       "flag": "FLAG_HIDE_SQUIRTLE_BALL"
     },
     {
@@ -114,7 +114,7 @@
       "movement_range_y": 1,
       "trainer_type": "TRAINER_TYPE_NONE",
       "trainer_sight_or_berry_tree_id": "0",
-      "script": "PalletTown_ProfessorOaksLab_EventScript_CharmanderBall",
+      "script": "KailoLabYard_EventScript_CharmanderBall",
       "flag": "FLAG_HIDE_CHARMANDER_BALL"
     },
     {
@@ -221,7 +221,7 @@
       "elevation": 3,
       "var": "VAR_MAP_SCENE_PALLET_TOWN_PROFESSOR_OAKS_LAB",
       "var_value": "3",
-      "script": "PalletTown_ProfessorOaksLab_EventScript_RivalBattleTriggerLeft"
+      "script": "KailoLabYard_EventScript_RivalBattleTriggerLeft"
     },
     {
       "type": "trigger",
@@ -239,7 +239,7 @@
       "elevation": 3,
       "var": "VAR_MAP_SCENE_PALLET_TOWN_PROFESSOR_OAKS_LAB",
       "var_value": "3",
-      "script": "PalletTown_ProfessorOaksLab_EventScript_RivalBattleTriggerRight"
+      "script": "KailoLabYard_EventScript_RivalBattleTriggerRight"
     }
   ],
   "bg_events": [

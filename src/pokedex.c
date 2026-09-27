@@ -23,6 +23,7 @@ static const struct FractionalDexEntry sFractionalDexEntries[] =
     {SPECIES_GILANG,   471, 2},  // 471.2 (Glaceon variant)
     {SPECIES_EVEREST,  133, 3},  // 133.3 (Eevee variant)
     {SPECIES_EVERESTL, 470, 1},  // 470.1 (Leafeon variant)
+    {SPECIES_EVANLYN,  196, 1},  // 196.1 (Espeon variant)
 };
 
 #define NUM_FRACTIONAL_DEX_ENTRIES ARRAY_COUNT(sFractionalDexEntries)

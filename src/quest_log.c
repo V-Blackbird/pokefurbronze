@@ -22,6 +22,8 @@
 #include "quest_log_objects.h"
 #include "quest_log_player.h"
 #include "quest_log.h"
+#include "quest_log_milestones.h"
+#include "quest_log_milestone_battle.h"
 #include "new_menu_helpers.h"
 #include "strings.h"
 #include "constants/event_objects.h"
@@ -29,6 +31,7 @@
 #include "constants/quest_log.h"
 #include "constants/field_weather.h"
 #include "constants/event_object_movement.h"
+#include "constants/opponents.h"
 
 enum {
     WIN_TOP_BAR,      // Contains the "Previously on..." text
@@ -77,6 +80,39 @@ static u16 sNumFlagsOrVars;
 
 static EWRAM_DATA u8 sCurrentSceneNum = 0;
 static EWRAM_DATA u8 sNumScenes = 0;
+// Runtime-only (not saved), mirrors gQuestLogDefeatedWildMonRecord's own lifecycle exactly --
+// which questLog[] slot holds this still-open wild-encounter battle scene, if any. 0xFF = none.
+// Repeat catches/KOs reuse (overwrite) this same slot instead of starting a new one, same "last
+// one wins" merge vanilla's own wild-mon recording already does -- reset at every point
+// gQuestLogDefeatedWildMonRecord is (see QL_RecordBattleSnapshotScene's own comment for why a
+// second EWRAM tracker, not that one directly).
+static EWRAM_DATA u8 sOpenBattleSnapshotSceneNum = 0xFF;
+// Same "last one wins" merge tracking as sOpenBattleSnapshotSceneNum above, but for trainer-
+// battle snapshots -- kept as a separate tracker so a wild catch and a rival/gym/E4/champion win
+// in the same session don't compete for the same slot, matching how vanilla never lets those two
+// kinds of event merge with each other. Reset at the exact same 5 points as
+// sOpenBattleSnapshotSceneNum.
+static EWRAM_DATA u8 sOpenTrainerBattleSnapshotSceneNum = 0xFF;
+
+// Merged playback order: normal quest log scenes and quest log milestones, interleaved by their
+// shared .sequence stamp so the automatic recap plays them back in true chronological order.
+// Runtime-only scratch, rebuilt fresh each time a recap starts — not part of SaveBlock1.
+#define QL_PLAYBACK_ENTRY_SCENE        0
+#define QL_PLAYBACK_ENTRY_MILESTONE    1
+// A questLog[] slot with startType == QL_START_BATTLE_SNAPSHOT -- renders via
+// Task_QuestLogBattleMilestoneScene (LaunchQuestLogBattleSceneForPlayback) like a milestone does,
+// instead of the normal overworld scene player. index is still a real index into questLog[],
+// same as QL_PLAYBACK_ENTRY_SCENE -- only the dispatch in QLPlayback_GotoCurrentEntry differs.
+#define QL_PLAYBACK_ENTRY_BATTLE_SCENE 2
+struct QuestLogPlaybackEntry
+{
+    u8 kind;  // QL_PLAYBACK_ENTRY_SCENE / QL_PLAYBACK_ENTRY_MILESTONE / QL_PLAYBACK_ENTRY_BATTLE_SCENE
+    u8 index; // real index into questLog[] or questLogMilestones[]
+};
+#define QL_MAX_PLAYBACK_ENTRIES (QUEST_LOG_SCENE_COUNT + NUM_QUEST_LOG_MILESTONES)
+static EWRAM_DATA struct QuestLogPlaybackEntry sQuestLogPlaybackOrder[QL_MAX_PLAYBACK_ENTRIES] = {0};
+static EWRAM_DATA u8 sNumPlaybackEntries = 0;
+static EWRAM_DATA u8 sPlaybackPos = 0;
 EWRAM_DATA u8 gQuestLogState = 0;
 static EWRAM_DATA u16 sRecordSequenceStartIdx = 0;
 static EWRAM_DATA u8 sWindowIds[WIN_COUNT] = {0};
@@ -106,6 +142,8 @@ static u8 TryRecordActionSequence(struct QuestLogAction *);
 static void Task_BeginQuestLogPlayback(u8);
 static void QL_LoadObjectsAndTemplates(u8);
 static void QLPlayback_InitOverworldState(void);
+static void BuildQuestLogPlaybackOrder(void);
+static void QLPlayback_GotoCurrentEntry(void);
 static void SetPokemonCounts(void);
 static u16 QuestLog_GetPartyCount(void);
 static u16 QuestLog_GetBoxMonCount(void);
@@ -120,7 +158,6 @@ static void QuestLog_PlayCurrentEvent(void);
 static void HandleShowQuestLogMessage(void);
 static u8 GetQuestLogTextDisplayDuration(void);
 static void DrawSceneDescription(void);
-static void CopyDescriptionWindowTiles(u8);
 static void QuestLog_CloseTextWindow(void);
 static void QuestLog_WaitFadeAndCancelPlayback(void);
 static bool8 FieldCB2_FinalScene(void);
@@ -206,6 +243,8 @@ void ResetQuestLog(void)
     sQuestLogCB = NULL;
     gQuestLogRecordingPointer = NULL;
     gQuestLogDefeatedWildMonRecord = NULL;
+    sOpenBattleSnapshotSceneNum = 0xFF;
+    sOpenTrainerBattleSnapshotSceneNum = 0xFF;
     QL_ResetEventStates();
     ResetDeferredLinkEvent();
 }
@@ -214,11 +253,15 @@ static void ClearSavedScene(u8 sceneNum)
 {
     memset(&gSaveBlock1Ptr->questLog[sceneNum], 0, sizeof(gSaveBlock1Ptr->questLog[sceneNum]));
     gQuestLogDefeatedWildMonRecord = NULL;
+    sOpenBattleSnapshotSceneNum = 0xFF;
+    sOpenTrainerBattleSnapshotSceneNum = 0xFF;
 }
 
 void QL_ResetDefeatedWildMonRecord(void)
 {
     gQuestLogDefeatedWildMonRecord = NULL;
+    sOpenBattleSnapshotSceneNum = 0xFF;
+    sOpenTrainerBattleSnapshotSceneNum = 0xFF;
 }
 
 void RunQuestLogCB(void)
@@ -405,9 +448,166 @@ static void BackUpMapLayout(void)
     VarSet(VAR_QLBAK_MAP_LAYOUT, gSaveBlock1Ptr->mapLayoutId);
 }
 
+// Battle-type questLog[] slots reinterpret their own unused objectEvents[] memory in place as a
+// QuestLogMilestone instead of growing the struct — see QuestLogScene's own comment
+// (include/global.h). AssertBattleSnapshotFitsInSceneObjectEvents (quest_log_milestones.c)
+// guarantees this always fits.
+struct QuestLogMilestone *QL_GetSceneBattleSnapshot(u8 sceneIndex)
+{
+    return (struct QuestLogMilestone *)&gSaveBlock1Ptr->questLog[sceneIndex].objectEvents;
+}
+
+// Full replacement of the normal script/object-event recording for a wild-encounter scene (this
+// is the entire point — see TrySetQuestLogBattleEvent, quest_log_battle.c, which calls this
+// instead of SetQuestLogEvent(QL_EVENT_DEFEATED_WILD_MON, ...) for that event now) — writes the
+// snapshot straight into the currently-open scene slot and commits it as a battle-type entry.
+// Does not go through QL_StartRecordingAction/RecordSceneEnd's own script-stream bookkeeping
+// (gQuestLogRecordingPointer etc.), since a battle-type scene never reads
+// script[]/objectEvents[] on playback — see QLPlayback_GotoCurrentEntry.
+//
+// sOpenBattleSnapshotSceneNum mirrors gQuestLogDefeatedWildMonRecord's own lifecycle exactly
+// (see that variable's own comment for the full list of shared reset points): while it's set,
+// repeat catches/KOs overwrite the same slot in place (last one wins) instead of consuming a new
+// one, matching vanilla's own wild-mon merge behavior; it resets on save, on a new scene
+// starting, on map transitions, and on new game, at which point the next catch opens a fresh
+// slot again.
+void QL_RecordBattleSnapshotScene(const struct QuestLogMilestone *data)
+{
+    u8 sceneNum;
+    // Trainer battles (rival/gym leader/E4/champion) and wild encounters merge independently --
+    // see sOpenTrainerBattleSnapshotSceneNum's own comment for why. data->trainerId is always
+    // populated by this point (CaptureLatestBattleMilestoneData, quest_log_battle.c), so it's a
+    // reliable way to tell which kind of battle this snapshot is for.
+    u8 *openSceneNum = (data->trainerId != TRAINER_NONE) ? &sOpenTrainerBattleSnapshotSceneNum : &sOpenBattleSnapshotSceneNum;
+
+    // If a normal overworld scene is still being actively recorded (e.g. the player walked
+    // around before this battle started), it's still holding gQuestLogRecordingPointer/
+    // sQuestLogCB pointed at whatever slot IT started with -- which may not even be the slot
+    // this function is about to claim. Left alone, that recording would later finish on its own
+    // (map change, save, etc.) and RecordSceneEnd() would stamp .sequence on whatever
+    // sCurrentSceneNum happens to be BY THEN (already advanced past that point by this function),
+    // corrupting some unrelated slot's ordering instead. Since a battle-type scene deliberately
+    // replaces the in-progress overworld capture rather than coexisting with it, just shut the
+    // recording down cleanly here -- same 4 assignments QL_FinishRecordingScene/
+    // QuestLog_CutRecording already use to close a scene, minus RecordSceneEnd() itself, since
+    // the snapshot below stamps its own sequence instead.
+    if (gQuestLogState == QL_STATE_RECORDING)
+    {
+        gQuestLogState = 0;
+        sQuestLogCB = NULL;
+        gQuestLogRecordingPointer = NULL;
+        gQuestLogPlaybackState = QL_PLAYBACK_STATE_STOPPED;
+    }
+
+    if (*openSceneNum != 0xFF)
+    {
+        sceneNum = *openSceneNum;
+    }
+    else
+    {
+        sceneNum = sCurrentSceneNum;
+        *openSceneNum = sceneNum;
+        if (++sCurrentSceneNum >= QUEST_LOG_SCENE_COUNT)
+            sCurrentSceneNum = 0;
+    }
+
+    *QL_GetSceneBattleSnapshot(sceneNum) = *data;
+    gSaveBlock1Ptr->questLog[sceneNum].startType = QL_START_BATTLE_SNAPSHOT;
+    // Refreshed even on an overwrite, so the scene sorts into the merged playback order at this
+    // encounter's own timestamp, not the earlier one it's replacing.
+    gSaveBlock1Ptr->questLog[sceneNum].sequence = ++gSaveBlock1Ptr->questLogSeqCounter;
+}
+
+static const u8 sDebugQLTestPass[] = _("PASS: recording-state fix OK.");
+static const u8 sDebugQLTestFailSnapshot[] = _("FAIL: slot never became a\nbattle snapshot.");
+static const u8 sDebugQLTestFailStateNotClosed[] = _("FAIL: recording state not\nclosed down.");
+static const u8 sDebugQLTestFailVictimTouched[] = _("FAIL: unrelated slot's\nsequence was touched!");
+
+// Test scaffolding only: reproduces the exact real-gameplay interleaving that exposed the "stale
+// RecordSceneEnd corrupts an unrelated slot" bug QL_RecordBattleSnapshotScene's own recording-
+// state shutdown (above) now fixes -- a normal overworld scene still being actively recorded
+// when a wild encounter's battle snapshot hijacks a DIFFERENT slot. Backs up and restores every
+// slot/global it touches, so running this never actually costs the player one of their real
+// rotating quest log entries. Reports PASS/FAIL (plus which check failed, if any) into
+// gStringVar4 for the calling script to display. No real trigger site calls this.
+void DebugTestQuestLogRecordingFix(void)
+{
+    u8 recordingSlot = 0;
+    u8 victimSlot = 1;
+    struct QuestLogScene recordingSlotBackup = gSaveBlock1Ptr->questLog[recordingSlot];
+    struct QuestLogScene victimSlotBackup = gSaveBlock1Ptr->questLog[victimSlot];
+    u8 currentSceneNumBackup = sCurrentSceneNum;
+    u8 openBattleSnapshotSceneNumBackup = sOpenBattleSnapshotSceneNum;
+    u8 questLogStateBackup = gQuestLogState;
+    u8 questLogPlaybackStateBackup = gQuestLogPlaybackState;
+    u16 *questLogRecordingPointerBackup = gQuestLogRecordingPointer;
+    void (*questLogCBBackup)(void) = sQuestLogCB;
+    u16 seqCounterBackup = gSaveBlock1Ptr->questLogSeqCounter;
+    u16 victimSeqBefore, victimSeqAfter;
+    struct QuestLogMilestone fakeData = {};
+    const u8 *result;
+
+    // Victim: a DIFFERENT slot from the one about to be hijacked, holding real, already-finalized
+    // content -- simulates an old, unrelated scene already sitting in the rotation that this test
+    // must NOT touch at all.
+    gSaveBlock1Ptr->questLog[victimSlot].startType = QL_START_NORMAL;
+    gSaveBlock1Ptr->questLog[victimSlot].sequence = ++gSaveBlock1Ptr->questLogSeqCounter;
+    victimSeqBefore = gSaveBlock1Ptr->questLog[victimSlot].sequence;
+
+    // Simulate "a normal scene is still being actively recorded into recordingSlot" -- the exact
+    // state QL_StartRecordingAction leaves behind mid-recording, minus the overworld-specific
+    // bookkeeping (player position, NPC state, etc.) that doesn't matter for this test.
+    sOpenBattleSnapshotSceneNum = 0xFF;
+    sCurrentSceneNum = recordingSlot;
+    gSaveBlock1Ptr->questLog[recordingSlot].startType = QL_START_NORMAL;
+    gQuestLogRecordingPointer = gSaveBlock1Ptr->questLog[recordingSlot].script;
+    gQuestLogState = QL_STATE_RECORDING;
+    gQuestLogPlaybackState = QL_PLAYBACK_STATE_RUNNING;
+
+    // The actual scenario: a wild encounter finishes and hijacks recordingSlot as a battle
+    // snapshot while that recording is still open.
+    fakeData.species = SPECIES_RATTATA;
+    QL_RecordBattleSnapshotScene(&fakeData);
+
+    // Simulate the orphaned recording later "finishing naturally" (map change/save). Before the
+    // fix, gQuestLogState was still QL_STATE_RECORDING here, so this would call RecordSceneEnd()
+    // using the now-advanced sCurrentSceneNum -- corrupting whichever slot that landed on. After
+    // the fix, gQuestLogState is already back to 0, making this a no-op.
+    QL_FinishRecordingScene();
+
+    victimSeqAfter = gSaveBlock1Ptr->questLog[victimSlot].sequence;
+
+    if (gSaveBlock1Ptr->questLog[recordingSlot].startType != QL_START_BATTLE_SNAPSHOT)
+        result = sDebugQLTestFailSnapshot;
+    else if (gQuestLogState != 0)
+        result = sDebugQLTestFailStateNotClosed;
+    else if (victimSeqAfter != victimSeqBefore)
+        result = sDebugQLTestFailVictimTouched;
+    else
+        result = sDebugQLTestPass;
+
+    StringCopy(gStringVar4, result);
+
+    // Restore everything this test touched -- the player's real quest log slots/counters/state
+    // are exactly as they were before this special ran.
+    gSaveBlock1Ptr->questLog[recordingSlot] = recordingSlotBackup;
+    gSaveBlock1Ptr->questLog[victimSlot] = victimSlotBackup;
+    sCurrentSceneNum = currentSceneNumBackup;
+    sOpenBattleSnapshotSceneNum = openBattleSnapshotSceneNumBackup;
+    gQuestLogState = questLogStateBackup;
+    gQuestLogPlaybackState = questLogPlaybackStateBackup;
+    gQuestLogRecordingPointer = questLogRecordingPointerBackup;
+    sQuestLogCB = questLogCBBackup;
+    gSaveBlock1Ptr->questLogSeqCounter = seqCounterBackup;
+}
+
 static void RecordSceneEnd(void)
 {
     QL_RecordAction_SceneEnd(gQuestLogRecordingPointer);
+    // Shared with quest log milestones (QuestLogMilestone.sequence, see UnlockMilestone in
+    // quest_log_milestones.c) — lets recap playback merge normal scenes and milestones into one
+    // true chronological order instead of just the 4-slot ring buffer's own relative ordering.
+    gSaveBlock1Ptr->questLog[sCurrentSceneNum].sequence = ++gSaveBlock1Ptr->questLogSeqCounter;
     if (++sCurrentSceneNum >= QUEST_LOG_SCENE_COUNT)
         sCurrentSceneNum = 0;
 }
@@ -448,17 +648,10 @@ static bool8 TryRecordActionSequence(struct QuestLogAction * actions)
 
 void TryStartQuestLogPlayback(u8 taskId)
 {
-    u8 i;
-
     QL_EnableRecordingSteps();
-    sNumScenes = 0;
-    for (i = 0; i < QUEST_LOG_SCENE_COUNT; i++)
-    {
-        if (gSaveBlock1Ptr->questLog[i].startType != 0)
-            sNumScenes++;
-    }
+    BuildQuestLogPlaybackOrder();
 
-    if (sNumScenes != 0)
+    if (sNumPlaybackEntries != 0)
     {
         gHelpSystemEnabled = FALSE;
         Task_BeginQuestLogPlayback(taskId);
@@ -471,15 +664,95 @@ void TryStartQuestLogPlayback(u8 taskId)
     }
 }
 
+// Merges the (already oldest-first, thanks to SortQuestLogInSav1) normal scenes with every
+// unlocked milestone into one true chronological order by their shared .sequence stamp (see
+// RecordSceneEnd and UnlockMilestone), so the automatic recap plays milestones back at their
+// correct spot among normal scenes instead of only ever showing the rotating 4-slot buffer.
+// Milestones never rotate out, so every unlocked one is included on every recap, for as long as
+// it stays unlocked — that's the entire reason milestones exist as a separate system.
+static void BuildQuestLogPlaybackOrder(void)
+{
+    u8 i, j;
+    u16 seq[QL_MAX_PLAYBACK_ENTRIES];
+
+    sNumPlaybackEntries = 0;
+    for (i = 0; i < QUEST_LOG_SCENE_COUNT; i++)
+    {
+        if (gSaveBlock1Ptr->questLog[i].startType != 0)
+        {
+            sQuestLogPlaybackOrder[sNumPlaybackEntries].kind =
+                (gSaveBlock1Ptr->questLog[i].startType == QL_START_BATTLE_SNAPSHOT)
+                    ? QL_PLAYBACK_ENTRY_BATTLE_SCENE : QL_PLAYBACK_ENTRY_SCENE;
+            sQuestLogPlaybackOrder[sNumPlaybackEntries].index = i;
+            seq[sNumPlaybackEntries] = gSaveBlock1Ptr->questLog[i].sequence;
+            sNumPlaybackEntries++;
+        }
+    }
+    for (i = 0; i < NUM_QUEST_LOG_MILESTONES; i++)
+    {
+        if (IsMilestoneUnlocked(i))
+        {
+            sQuestLogPlaybackOrder[sNumPlaybackEntries].kind = QL_PLAYBACK_ENTRY_MILESTONE;
+            sQuestLogPlaybackOrder[sNumPlaybackEntries].index = i;
+            seq[sNumPlaybackEntries] = GetMilestone(i)->sequence;
+            sNumPlaybackEntries++;
+        }
+    }
+
+    // Simple insertion sort by sequence — at most QL_MAX_PLAYBACK_ENTRIES (12) elements.
+    for (i = 1; i < sNumPlaybackEntries; i++)
+    {
+        struct QuestLogPlaybackEntry entry = sQuestLogPlaybackOrder[i];
+        u16 entrySeq = seq[i];
+        j = i;
+        while (j > 0 && seq[j - 1] > entrySeq)
+        {
+            sQuestLogPlaybackOrder[j] = sQuestLogPlaybackOrder[j - 1];
+            seq[j] = seq[j - 1];
+            j--;
+        }
+        sQuestLogPlaybackOrder[j] = entry;
+        seq[j] = entrySeq;
+    }
+}
+
+// Dispatches whatever sits at the current merged playback position: a normal scene (existing,
+// unmodified overworld-object-event replay via QLPlayback_InitOverworldState), a milestone (its
+// own standalone scene, in playback mode so it advances the recap on completion instead of
+// returning to a map script), or — once the merged order is exhausted — the same real-save
+// handoff QuestLog_AdvancePlayhead already used to reach at the end of the ring buffer.
+static void QLPlayback_GotoCurrentEntry(void)
+{
+    if (sPlaybackPos >= sNumPlaybackEntries)
+    {
+        gQuestLogPlaybackState = QL_PLAYBACK_STATE_STOPPED;
+        QuestLog_StartFinalScene();
+    }
+    else if (sQuestLogPlaybackOrder[sPlaybackPos].kind == QL_PLAYBACK_ENTRY_MILESTONE)
+    {
+        LaunchQuestLogMilestoneForPlayback(sQuestLogPlaybackOrder[sPlaybackPos].index, sNumScenes);
+    }
+    else if (sQuestLogPlaybackOrder[sPlaybackPos].kind == QL_PLAYBACK_ENTRY_BATTLE_SCENE)
+    {
+        LaunchQuestLogBattleSceneForPlayback(sQuestLogPlaybackOrder[sPlaybackPos].index, sNumScenes);
+    }
+    else
+    {
+        sCurrentSceneNum = sQuestLogPlaybackOrder[sPlaybackPos].index;
+        QLPlayback_InitOverworldState();
+    }
+}
+
 static void Task_BeginQuestLogPlayback(u8 taskId)
 {
     gSaveBlock1Ptr->location.mapGroup = MAP_GROUP(MAP_ROUTE1);
     gSaveBlock1Ptr->location.mapNum =  MAP_NUM(MAP_ROUTE1);
     gSaveBlock1Ptr->location.warpId = WARP_ID_NONE;
-    sCurrentSceneNum = 0;
     gDisableMapMusicChangeOnMapLoad = 1;
     DisableWildEncounters(TRUE);
-    QLPlayback_InitOverworldState();
+    sPlaybackPos = 0;
+    sNumScenes = sNumPlaybackEntries;
+    QLPlayback_GotoCurrentEntry();
 }
 
 void QL_InitSceneObjectsAndActions(void)
@@ -819,16 +1092,9 @@ static void QuestLog_AdvancePlayhead(void)
         return;
 
     LockPlayerFieldControls();
-    if (++sCurrentSceneNum < QUEST_LOG_SCENE_COUNT && gSaveBlock1Ptr->questLog[sCurrentSceneNum].startType != 0)
-    {
-        sNumScenes--;
-        QLPlayback_InitOverworldState();
-    }
-    else
-    {
-        gQuestLogPlaybackState = QL_PLAYBACK_STATE_STOPPED;
-        QuestLog_StartFinalScene();
-    }
+    sPlaybackPos++;
+    sNumScenes--;
+    QLPlayback_GotoCurrentEntry();
 }
 
 static void QuestLog_StartFinalScene(void)
@@ -846,6 +1112,18 @@ static void QuestLog_StartFinalScene(void)
 void QuestLog_AdvancePlayhead_(void)
 {
     QuestLog_AdvancePlayhead();
+}
+
+// Matches QL_HandleInput's own B-button behavior for normal scenes (DoSkipToEndTransition with
+// END_MODE_FINISH) -- not "skip to the next entry" (that's QuestLog_AdvancePlayhead_/the A-button
+// case) but "abandon the rest of the recap entirely," same as QLPlayback_GotoCurrentEntry's own
+// end-of-list branch reaches naturally once every entry has played. Milestone scenes call this
+// instead of QuestLog_AdvancePlayhead_ when the player presses B rather than A to skip them.
+void QuestLog_AbortPlayback_(void)
+{
+    LockPlayerFieldControls();
+    sPlaybackPos = sNumPlaybackEntries;
+    QLPlayback_GotoCurrentEntry();
 }
 
 #define tTimer data[0]
@@ -1041,7 +1319,9 @@ static void DrawSceneDescription(void)
     ScheduleBgCopyTilemapToVram(0);
 }
 
-static void CopyDescriptionWindowTiles(u8 windowId)
+// Made public so quest_log_milestone_battle.c's own message box can draw the exact same bordered
+// box graphic (matches DESC_WIN_WIDTH/DESC_WIN_HEIGHT/sDescriptionWindow_Gfx below).
+void CopyDescriptionWindowTiles(u8 windowId)
 {
     const u16 *src = sDescriptionWindow_Gfx;
     u16 *buffer = Alloc(DESC_WIN_SIZE);
@@ -1302,6 +1582,8 @@ void QL_FinishRecordingScene(void)
         gQuestLogState = 0;
         sQuestLogCB = NULL;
         gQuestLogDefeatedWildMonRecord = NULL;
+        sOpenBattleSnapshotSceneNum = 0xFF;
+        sOpenTrainerBattleSnapshotSceneNum = 0xFF;
         gQuestLogRecordingPointer = NULL;
         gQuestLogPlaybackState = QL_PLAYBACK_STATE_STOPPED;
     }
@@ -1319,6 +1601,8 @@ void QuestLog_CutRecording(void)
         sQuestLogCB = NULL;
     }
     gQuestLogDefeatedWildMonRecord = NULL;
+    sOpenBattleSnapshotSceneNum = 0xFF;
+    sOpenTrainerBattleSnapshotSceneNum = 0xFF;
     gQuestLogRecordingPointer = NULL;
 }
 

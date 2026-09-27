@@ -142,6 +142,7 @@ enum
     CRY_FLAREON2 = 389,
     CRY_GLACEON = 390,
     CRY_LEAFEON = 391,
+    CRY_ESPEON2 = 392,
 };
 
 #endif

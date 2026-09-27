@@ -419,6 +419,7 @@ const struct CompressedSpritePalette gMonPaletteTable[] =
     SPECIES_PAL(GILANG, gMonPalette_Glaceon),
     SPECIES_PAL(EVEREST, gMonPalette_Eevee),
     SPECIES_PAL(EVERESTL, gMonPalette_Leafeon),
+    SPECIES_PAL(EVANLYN, gMonPalette_Espeon),
     SPECIES_PAL(LEAFEON, gMonPalette_Leafeon),
     SPECIES_PAL(GLACEON, gMonPalette_Glaceon),
     SPECIES_PAL(EGG, gMonPalette_Egg),

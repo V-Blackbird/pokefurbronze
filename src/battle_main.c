@@ -4,6 +4,7 @@
 #include "battle_anim.h"
 #include "battle_ai_script_commands.h"
 #include "battle_controllers.h"
+#include "battle_gfx_sfx_util.h"
 #include "battle_interface.h"
 #include "battle_main.h"
 #include "battle_message.h"
@@ -97,6 +98,12 @@ static void BattleIntroPrintPlayerSendsOut(void);
 static void BattleIntroRecordMonsToDex(void);
 static void BattleIntroOpponentSendsOutMonAnimation(void);
 static void BattleIntroPlayerSendsOutMonAnimation(void);
+static void RogueMonBallStartSlideIn(u8 opponentBattler);
+static void BattleIntroRogueMonWaitSlideIn(void);
+static void BattleIntroRogueMonWaitReleaseDelay(void);
+static void BattleIntroRogueMonDestroySlideBall(void);
+static void BattleIntroRogueMonWaitRelease(void);
+static void BattleIntroPrintRogueMonAppeared(void);
 static void TryDoEventsBeforeFirstTurn(void);
 static void HandleTurnActionSelectionState(void);
 static void RunTurnActionsFunctions(void);
@@ -193,6 +200,11 @@ EWRAM_DATA u16 gPauseCounterBattle = 0;
 EWRAM_DATA u16 gPaydayMoney = 0;
 EWRAM_DATA u16 gRandomTurnNumber = 0;
 EWRAM_DATA u8 gBattleCommunication[BATTLE_COMMUNICATION_ENTRIES_COUNT] = {0};
+// BATTLE_TYPE_ROGUE intro only -- the closed ball sprite that slides in (mirroring the trainer
+// slide-in motion) before releasing the opponent mon. sRogueMonBallSpriteId's own sentinel
+// (MAX_SPRITES) isn't needed since it's only ever read/destroyed within this same intro sequence.
+static EWRAM_DATA u8 sRogueMonBallSpriteId = 0;
+static EWRAM_DATA u8 sRogueMonReleaseTimer = 0;
 EWRAM_DATA u8 gBattleOutcome = 0;
 EWRAM_DATA struct ProtectStruct gProtectStructs[MAX_BATTLERS_COUNT] = {0};
 EWRAM_DATA struct SpecialStatus gSpecialStatuses[MAX_BATTLERS_COUNT] = {0};
@@ -706,6 +718,26 @@ static void CB2_InitBattleInternal(void)
     {
         CreateNPCTrainerParty(&gEnemyParty[0], gTrainerBattleOpponent_A);
         SetWildMonHeldItem();
+        if (gBattleTypeFlags & BATTLE_TYPE_ROGUE)
+        {
+            u16 masterBall = ITEM_MASTER_BALL;
+            u8 maxEv = MAX_PER_STAT_EVS;
+            u16 maxHp;
+
+            // ITEM_CUSTOM_MOVES parties don't set MON_DATA_POKEBALL, so restore it by hand.
+            SetMonData(&gEnemyParty[0], MON_DATA_POKEBALL, &masterBall);
+
+            // Fully EV trained for the fight itself; must happen before gBattleMons[] snapshots gEnemyParty[].
+            SetMonData(&gEnemyParty[0], MON_DATA_HP_EV, &maxEv);
+            SetMonData(&gEnemyParty[0], MON_DATA_ATK_EV, &maxEv);
+            SetMonData(&gEnemyParty[0], MON_DATA_DEF_EV, &maxEv);
+            SetMonData(&gEnemyParty[0], MON_DATA_SPEED_EV, &maxEv);
+            SetMonData(&gEnemyParty[0], MON_DATA_SPATK_EV, &maxEv);
+            SetMonData(&gEnemyParty[0], MON_DATA_SPDEF_EV, &maxEv);
+            CalculateMonStats(&gEnemyParty[0]);
+            maxHp = GetMonData(&gEnemyParty[0], MON_DATA_MAX_HP, NULL);
+            SetMonData(&gEnemyParty[0], MON_DATA_HP, &maxHp);
+        }
     }
 
     gMain.inBattle = TRUE;
@@ -1615,6 +1647,13 @@ static u8 CreateNPCTrainerParty(struct Pokemon *party, u16 trainerNum)
 
                 personalityValue += nameHash << 8;
                 fixedIV = partyData[i].iv * MAX_PER_STAT_IVS / 255;
+                // Evanlyn is non-shinable outright; pre-rolled here (not post-capture) to avoid
+                // touching personality after her substructs are written (see GiveMonToPlayer).
+                if (partyData[i].species == SPECIES_EVANLYN)
+                {
+                    while (GET_SHINY_VALUE(ROGUE_MON_OT_ID, personalityValue) < SHINY_ODDS)
+                        personalityValue++;
+                }
                 CreateMon(&party[i], partyData[i].species, partyData[i].lvl, fixedIV, TRUE, personalityValue, OT_ID_RANDOM_NO_SHINY, 0);
                 SetMonData(&party[i], MON_DATA_HELD_ITEM, &partyData[i].heldItem);
 
@@ -2590,7 +2629,7 @@ static void BattleIntroDrawTrainersOrMonsSprites(void)
             MarkBattlerForControllerExec(gActiveBattler);
         }
 
-        if (gBattleTypeFlags & BATTLE_TYPE_TRAINER)
+        if ((gBattleTypeFlags & BATTLE_TYPE_TRAINER) && !(gBattleTypeFlags & BATTLE_TYPE_ROGUE))
         {
             if (GetBattlerPosition(gActiveBattler) == B_POSITION_OPPONENT_LEFT)
             {
@@ -2606,6 +2645,33 @@ static void BattleIntroDrawTrainersOrMonsSprites(void)
                                     | BATTLE_TYPE_LEGENDARY)))
             {
                 HandleSetPokedexFlag(SpeciesToNationalPokedexNum(gBattleMons[gActiveBattler].species), FLAG_SET_SEEN, gBattleMons[gActiveBattler].personality);
+            }
+        }
+        else if (gBattleTypeFlags & BATTLE_TYPE_ROGUE)
+        {
+            // No trainer sprite (that's the whole point), and no mon sprite yet either --
+            // BattleIntroRogueMonWaitReleaseDelay (this file) creates the opponent's mon sprite
+            // itself later, once the release animation actually runs
+            // (StartOpponentMonSendOutAnimNoTrainer, battle_controller_opponent.c). Just mark it
+            // seen in the dex now, matching a normal trainer battle's own timing for this.
+            if (GetBattlerSide(gActiveBattler) == B_SIDE_OPPONENT)
+            {
+                HandleSetPokedexFlag(SpeciesToNationalPokedexNum(gBattleMons[gActiveBattler].species), FLAG_SET_SEEN, gBattleMons[gActiveBattler].personality);
+                // The ball's own slide-in starts here, deliberately -- this is the exact point
+                // (concurrent with the unconditional player-trainer-pic slide-in a few lines up,
+                // for B_POSITION_PLAYER_LEFT) real trainer battles' own terrain/"ground" slide
+                // (HandleIntroSlide, battle_intro.c, kicked off moments earlier by
+                // BattleIntroPrepareBackgroundSlide) and the player's own trainer portrait both
+                // start sliding in, running as an independent task/sprite animation in parallel
+                // with gBattleMainFunc's own later sequential states -- NOT gated behind
+                // BattleIntroDrawPartySummaryScreens like it originally was, which only ran once
+                // everything else had already finished (confirmed live: made the ball look like
+                // it arrived "after the scene" instead of alongside it). By the time
+                // BattleIntroRogueMonWaitSlideIn is actually reached (via
+                // BattleIntroDrawPartySummaryScreens's own later EVANLYN branch), this slide has
+                // likely already finished on its own -- that state just confirms it before moving
+                // on, exactly like waiting on any other already-in-flight controller command.
+                RogueMonBallStartSlideIn(gActiveBattler);
             }
         }
         else
@@ -2648,7 +2714,9 @@ static void BattleIntroDrawPartySummaryScreens(void)
     if (gBattleControllerExecFlags)
         return;
 
-    if (gBattleTypeFlags & BATTLE_TYPE_TRAINER)
+    // BATTLE_TYPE_ROGUE checked first (own branch below) even though BATTLE_TYPE_TRAINER is
+    // also set for it -- presents like a wild encounter, no trainer party summary/intro shown.
+    if ((gBattleTypeFlags & BATTLE_TYPE_TRAINER) && !(gBattleTypeFlags & BATTLE_TYPE_ROGUE))
     {
         for (i = 0; i < PARTY_SIZE; i++)
         {
@@ -2687,6 +2755,29 @@ static void BattleIntroDrawPartySummaryScreens(void)
         MarkBattlerForControllerExec(gActiveBattler);
 
         gBattleMainFunc = BattleIntroPrintTrainerWantsToBattle;
+    }
+    else if (gBattleTypeFlags & BATTLE_TYPE_ROGUE)
+    {
+        // No party summary shown -- presents like a wild encounter, same reasoning as the wild
+        // branch below (dead-code hp status loop kept only for consistency with it).
+        for (i = 0; i < PARTY_SIZE; i++)
+        {
+            if (GetMonData(&gPlayerParty[i], MON_DATA_SPECIES_OR_EGG) == SPECIES_NONE
+             || GetMonData(&gPlayerParty[i], MON_DATA_SPECIES_OR_EGG) == SPECIES_EGG)
+            {
+                hpStatus[i].hp = HP_EMPTY_SLOT;
+                hpStatus[i].status = 0;
+            }
+            else
+            {
+                hpStatus[i].hp = GetMonData(&gPlayerParty[i], MON_DATA_HP);
+                hpStatus[i].status = GetMonData(&gPlayerParty[i], MON_DATA_STATUS);
+            }
+        }
+
+        // The ball's own slide-in was already started back in BattleIntroDrawTrainersOrMonsSprites
+        // (concurrent with the player's own trainer-pic slide) -- just confirm it's finished.
+        gBattleMainFunc = BattleIntroRogueMonWaitSlideIn;
     }
     else
     {
@@ -2763,6 +2854,116 @@ static void BattleIntroOpponentSendsOutMonAnimation(void)
                 MarkBattlerForControllerExec(gActiveBattler);
             }
         }
+        gBattleMainFunc = BattleIntroRecordMonsToDex;
+    }
+}
+
+// BATTLE_TYPE_ROGUE intro sequence: a closed ball slides in (started early, concurrent with the
+// player's own trainer-pic slide -- see BattleIntroDrawTrainersOrMonsSprites's own comment on its
+// call to RogueMonBallStartSlideIn below -- no trainer sprite is ever created for this battler),
+// pauses briefly once it arrives, then opens and releases the opponent mon exactly like a real
+// trainer's own send-out would, before finally printing the "gone rogue" text. See the plan doc
+// for the full sequence.
+#define ROGUE_MON_RELEASE_DELAY 30 // ~0.5s at 60fps
+
+// Called directly from BattleIntroDrawTrainersOrMonsSprites (not a gBattleMainFunc state --
+// starts a fire-and-forget sprite animation, doesn't block that function's own progression).
+static void RogueMonBallStartSlideIn(u8 opponentBattler)
+{
+    u16 ballItem = GetMonData(&gEnemyParty[gBattlerPartyIndexes[opponentBattler]], MON_DATA_POKEBALL);
+    u8 ballId = ItemIdToBallId(ballItem);
+    // Same spawn point Task_DoPokeballSendOutAnim (pokeball.c) uses for BATTLE_TYPE_ROGUE's own
+    // POKEBALL_OPPONENT_SENDOUT case (the true, pre-arc-toss-hack vanilla resting position --
+    // "+0, +24", NOT the arc-throw's own elevated "+24, -16" starting point used by every other
+    // trainer battle) -- landing the slide-in ball exactly where the "real" send-out ball will
+    // appear next makes the hand-off between the two (this sprite gets destroyed, then a new one
+    // is created there by StartOpponentMonSendOutAnimNoTrainer) read as one continuous ball, not
+    // two disconnected ones.
+    s16 slideX = GetBattlerSpriteCoord(opponentBattler, BATTLER_COORD_X);
+    s16 slideY = GetBattlerSpriteCoord(opponentBattler, BATTLER_COORD_Y) + 24;
+
+    LoadBallGfx(ballId);
+    // Use the opponent's own subpriority (40), not a made-up value -- 30 happens to be the PLAYER's
+    // own subpriority (GetBattlerSpriteSubpriority), so the ball was tying with (and rendering in
+    // front of) the player's trainer sprite instead of staying behind it.
+    sRogueMonBallSpriteId = CreateSprite(&gBallSpriteTemplates[ballId], slideX, slideY, GetBattlerSpriteSubpriority(opponentBattler));
+    // Same slide setup OpponentHandleDrawTrainerPic (battle_controller_opponent.c) uses for a real
+    // trainer's own portrait during the INTRO specifically (OpponentHandleTrainerSlide, used
+    // earlier by mistake, is a DIFFERENT function for the end-of-battle reveal, entering from the
+    // opposite side) -- x2 starts the sprite a full screen-width off-screen to the LEFT, then
+    // SpriteCB_TrainerSlideIn walks it back to 0 each frame by data[0]'s own positive step (without
+    // this, x2 never changes at all -- CreateSprite zero-inits data[], so the sprite just sits
+    // off-screen forever and BattleIntroRogueMonWaitSlideIn's own x2==0 check never passes,
+    // hanging the whole intro).
+    gSprites[sRogueMonBallSpriteId].x2 = -DISPLAY_WIDTH;
+    gSprites[sRogueMonBallSpriteId].data[0] = 2;
+    gSprites[sRogueMonBallSpriteId].callback = SpriteCB_TrainerSlideIn;
+}
+
+static void BattleIntroRogueMonWaitSlideIn(void)
+{
+    // Sprite is left alone (not destroyed) once the slide finishes -- SpriteCB_TrainerSlideIn
+    // already reverts it to SpriteCallbackDummy at x2==0, so it just sits visibly in place for
+    // the whole pause instead of vanishing early. Destroying it right before
+    // StartOpponentMonSendOutAnimNoTrainer creates its own replacement ball (same position) is
+    // what actually keeps a ball on screen continuously instead of a visible gap.
+    if (gSprites[sRogueMonBallSpriteId].x2 == 0)
+    {
+        sRogueMonReleaseTimer = ROGUE_MON_RELEASE_DELAY;
+        gBattleMainFunc = BattleIntroRogueMonWaitReleaseDelay;
+    }
+}
+
+static void BattleIntroRogueMonWaitReleaseDelay(void)
+{
+    if (--sRogueMonReleaseTimer == 0)
+    {
+        u8 opponentBattler = GetBattlerAtPosition(B_POSITION_OPPONENT_LEFT);
+
+        // StartOpponentMonSendOutAnimNoTrainer is called directly here rather than dispatched
+        // through the normal BtlController_Emit*/controller-function-table mechanism (there's no
+        // real controller command for "send out with no trainer"), so nothing marks this
+        // battler's own exec-flag bit busy the way MarkBattlerForControllerExec normally would.
+        // Without this, BattleIntroRogueMonWaitRelease's own gBattleControllerExecFlags==0 check
+        // is immediately (wrongly) true, racing ahead to the player's own send-out before the
+        // opponent's reveal (mon sprite + "gone rogue" text) ever actually finishes -- confirmed
+        // live. The task chain itself still calls OpponentBufferExecCompleted() once it's really
+        // done (same as the real trainer send-out path), which correctly clears this bit then.
+        MarkBattlerForControllerExec(opponentBattler);
+        StartOpponentMonSendOutAnimNoTrainer(opponentBattler);
+        sRogueMonReleaseTimer = 3;
+        gBattleMainFunc = BattleIntroRogueMonDestroySlideBall;
+    }
+}
+
+static void BattleIntroRogueMonDestroySlideBall(void)
+{
+    // A few frames later than the task creation above, deliberately -- there's more scheduling
+    // latency in that chain than just one frame: the CreateTask in StartOpponentMonSendOutAnimNoTrainer
+    // doesn't actually run Task_StartSendOutAnim until the next frame, THAT then calls
+    // StartSendOutAnim -> DoPokeballSendOutAnimation, which itself does another CreateTask for
+    // Task_DoPokeballSendOutAnim (pokeball.c) -- which skips its own first tick
+    // (`if (tFrames == 0) { tFrames++; return; }`) before finally creating the real replacement
+    // ball sprite. One frame of buffer here closed most of the gap but not all of it (confirmed
+    // live, a single-frame flash remained) -- this counts down a couple extra frames instead.
+    if (--sRogueMonReleaseTimer == 0)
+    {
+        DestroySprite(&gSprites[sRogueMonBallSpriteId]);
+        gBattleMainFunc = BattleIntroRogueMonWaitRelease;
+    }
+}
+
+static void BattleIntroRogueMonWaitRelease(void)
+{
+    if (gBattleControllerExecFlags == 0)
+        gBattleMainFunc = BattleIntroPrintRogueMonAppeared;
+}
+
+static void BattleIntroPrintRogueMonAppeared(void)
+{
+    if (gBattleControllerExecFlags == 0)
+    {
+        PrepareStringBattle(STRINGID_INTROMSG, GetBattlerAtPosition(B_POSITION_OPPONENT_LEFT));
         gBattleMainFunc = BattleIntroRecordMonsToDex;
     }
 }
@@ -3859,6 +4060,11 @@ static void HandleEndTurn_FinishBattle(void)
                 }
             }
         }
+        // Capture first: TrySetQuestLogBattleEvent's own wild-encounter recording
+        // (quest_log_battle.c) reads gLatestBattleMilestoneData synchronously for a battle-type
+        // quest log scene, so it needs this battle's own fresh snapshot, not the previous
+        // battle's leftover one.
+        CaptureLatestBattleMilestoneData();
         TrySetQuestLogBattleEvent();
         if (gBattleTypeFlags & BATTLE_TYPE_TRAINER)
             ClearRematchStateByTrainerId();

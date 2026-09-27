@@ -11,6 +11,7 @@
 #include "constants/pokedex.h"
 #include "constants/easy_chat.h"
 #include "constants/rgb.h"
+#include "constants/quest_log_milestones.h"
 
 // Prevent cross-jump optimization.
 #define BLOCK_CROSS_JUMP asm("");
@@ -623,7 +624,58 @@ struct QuestLogScene
     /*0x02c8*/ u16 vars[VARS_COUNT];
     /*0x0468*/ struct QuestLogObjectEventTemplate objectEventTemplates[OBJECT_EVENT_TEMPLATES_COUNT];
     /*0x0568*/ u16 script[128];
-    /*0x0668*/ u16 end[0];
+    /*0x0668*/ u16 sequence;            // chronological order vs quest log milestones; 0 = empty slot
+    /*0x066A*/ u16 end[0];
+};
+
+// A single permanent, non-rotating quest log entry (see struct QuestLogScene above for the
+// normal, rotating kind). Milestones don't snapshot flags/vars (those are read live at
+// playback time, since a milestone's scene is static/pre-authored, not a recorded moment), and
+// battle-recreation milestones only keep a small frozen record of the Pokémon and battle
+// details involved, not a full recorded scene.
+struct QuestLogMilestone
+{
+    u32 personality;                    // opponent mon: preserves shininess/sprite variant
+    u32 otId;                           // opponent mon: needed alongside personality for correct shiny palette lookup
+    u32 playerPersonality;              // player's own mon (MILESTONE_TYPE_BATTLE only) — unused by MILESTONE_TYPE_STARTER_CATCH
+    u32 playerOtId;
+    u32 playerExp;                      // EXP right before defeating the last foe, not post-battle — same "moment of the hit" snapshot playerHP already uses, not the exp gain itself
+    u16 sequence;                       // 0 = locked; nonzero = chronological order vs normal quest log scenes
+    u16 species;                        // opponent mon
+    u16 playerSpecies;
+    u16 trainerId;                      // TRAINER_NONE for wild/starter-catch (no real trainer involved)
+    u16 playerHP;                       // HP right before the finishing hit, not post-battle
+    u16 playerMaxHP;
+    u16 opponentHP;
+    u16 opponentMaxHP;
+    u16 finishingMove;                  // MOVE_NONE if causeType is MILESTONE_CAUSE_PASSIVE
+    u8 type;                            // MILESTONE_TYPE_STATIC / MILESTONE_TYPE_STARTER_CATCH / MILESTONE_TYPE_BATTLE
+    // Bitfield-packed together (rather than two plain u8 fields) so wasCaught doesn't grow this
+    // struct at all -- NUM_QUEST_LOG_MILESTONES copies of any growth here multiply straight into
+    // unused_348C's fixed budget below (see the comment there), which was already exactly sized
+    // for the fields that existed before this one.
+    u8 causeType:4;                     // MILESTONE_CAUSE_MOVE / MILESTONE_CAUSE_PASSIVE
+    u8 wasCaught:1;                     // MILESTONE_TYPE_BATTLE only: TRUE = ball-catch ending, FALSE = faint ending
+    u8 :3;
+    u8 level;                           // opponent mon
+    u8 playerLevel;
+    u8 playerHpIV;                      // player's own mon -- max HP is never nature-modified, but IS IV/EV-dependent, needed alongside playerExp/playerLevel to correctly recompute max HP for the pre-KO level snapshot (CalculateMonStats, quest_log_milestone_battle.c)
+    u8 playerHpEV;
+    u8 nickname[POKEMON_NAME_LENGTH + 1];        // opponent mon
+    u8 playerNickname[POKEMON_NAME_LENGTH + 1];
+    // Appended at the very end, not inserted alongside the other u8 fields above -- doing so
+    // would shift nickname/playerNickname's own byte offset by 1 for any milestone already
+    // written to a save file before this field existed, silently reading each one's nickname
+    // string starting one character too late (dropping the first letter) forever after. A
+    // trailing addition instead only ever affects newly (re-)captured data going forward; an old
+    // save's own existing fields keep their exact same byte positions.
+    u8 mapSec;                          // GetCurrentRegionMapSectionId() at battle end -- same source the original vanilla wild-battle quest log text already uses (GetMapNameGeneric to display it)
+    // Appended at the very end for the same reason mapSec above was -- see that field's own
+    // comment. BALL_* index (ItemIdToBallId), not an ITEM_* id -- the recap scenes
+    // (quest_log_milestone_battle.c) index gBallSpriteTemplates[]/pass this straight to
+    // LoadBallGfx/AnimateBallOpenParticles/etc, which all expect the BALL_* form already.
+    // wasCaught only -- meaningless (left 0, i.e. BALL_POKE) for a milestone that ends in a faint.
+    u8 ballId;
 };
 
 #include "fame_checker.h"
@@ -781,8 +833,8 @@ struct SaveBlock1
     /*0x0464*/ struct ItemSlot bagPocket_TMHM[BAG_TMHM_COUNT];
     /*0x054c*/ struct ItemSlot bagPocket_Berries[BAG_BERRIES_COUNT];
     /*0x05F8*/ u8 seen1[DEX_FLAGS_NO];
-    /*0x062C*/ u16 berryBlenderRecords[3]; // unused
-    /*0x0632*/ u8 unused_632[6];
+    // berryBlenderRecords[3] (6 bytes, unused) + the old unused_632[6] reclaimed into
+    // unused_348C's budget below (see comment there) — both already confirmed dead.
     /*0x0638*/ u16 trainerRematchStepCounter;
     /*0x063A*/ u8 ALIGNED(2) trainerRematches[MAX_REMATCH_ENTRIES];
     /*0x06A0*/ struct ObjectEvent objectEvents[OBJECT_EVENTS_COUNT];
@@ -797,8 +849,10 @@ struct SaveBlock1
     /*0x2CC4*/ u16 easyChatBattleLost[EASY_CHAT_BATTLE_WORDS_COUNT];
     /*0x2CD0*/ struct Mail mail[MAIL_COUNT];
     /*0x2F10*/ u8 additionalPhrases[NUM_ADDITIONAL_PHRASE_BYTES];
-    /*0x2F18*/ OldMan oldMan; // unused
-    /*0x2F54*/ struct DewfordTrend dewfordTrends[5]; // unused
+    // oldMan (64 bytes) + dewfordTrends[5] (40 bytes) -- both unused, confirmed dead the same way
+    // as the other reclaimed fields below: no src/ reference anywhere but this struct's own
+    // former declaration -- reclaimed into unused_348C's budget below (see comment there), to fit
+    // QuestLogMilestone's own growth (playerExp, playerHpIV, playerHpEV).
     /*0x2F80*/ struct DayCare daycare;
     /*0x309C*/ u8 giftRibbons[GIFT_RIBBONS_COUNT];
     /*0x30A7*/ struct ExternalEventData externalEventData;
@@ -806,17 +860,28 @@ struct SaveBlock1
     /*0x30D0*/ struct Roamer roamer;
     /*0x30EC*/ struct EnigmaBerry enigmaBerry;
     /*0x3120*/ struct MysteryGiftSave mysteryGift;
-    /*0x348C*/ u8 unused_348C[400];
+    /*0x348C*/ struct QuestLogMilestone questLogMilestones[NUM_QUEST_LOG_MILESTONES];
+    u16 questLogSeqCounter; // shared by quest log scenes (QuestLogScene.sequence) and milestones (QuestLogMilestone.sequence)
+    // QuestLogScene grows by 4 bytes each (not 2) — it nests QuestLogObjectEventTemplate, whose
+    // u32 bitfields force 4-byte struct alignment, so the compiler adds 2 bytes of trailing
+    // padding after the new 2-byte .sequence field to keep each element's size a multiple of 4.
+    // Base budget raised from 400 to 508 to fit MILESTONE_TYPE_BATTLE's player-side identity
+    // fields — the extra 108 bytes are reclaimed from unused_3A94[64]/unused_3D24[16] (removed
+    // below), berryBlenderRecords[3]+the old unused_632[6] (removed above), and recordMixingGift
+    // (16 bytes, removed below) — all already confirmed dead — keeping SaveBlock1's total size
+    // unchanged overall even though every field between here and there shifts offset.
+    u8 unused_348C[612 - sizeof(struct QuestLogMilestone) * NUM_QUEST_LOG_MILESTONES - sizeof(u16)
+                       - 4 * QUEST_LOG_SCENE_COUNT];
     /*0x361C*/ struct RamScript ramScript;
-    /*0x3A08*/ struct RecordMixingGift recordMixingGift; // unused
+    // recordMixingGift (16 bytes, unused) reclaimed into unused_348C's budget above.
     /*0x3A18*/ u8 seen2[DEX_FLAGS_NO];
     /*0x3A4C*/ u8 rivalName[PLAYER_NAME_LENGTH + 1];
     /*0x3A54*/ struct FameCheckerSaveData fameChecker[NUM_FAMECHECKER_PERSONS];
-    /*0x3A94*/ u8 unused_3A94[64];
+    // unused_3A94[64] reclaimed into unused_348C's budget above (see comment there).
     /*0x3AD4*/ u8 registeredTexts[UNION_ROOM_KB_ROW_COUNT][21];
     /*0x3BA8*/ struct TrainerNameRecord trainerNameRecords[20];
     /*0x3C98*/ struct DaycareMon route5DayCareMon;
-    /*0x3D24*/ u8 unused_3D24[16];
+    // unused_3D24[16] reclaimed into unused_348C's budget above (see comment there).
     /*0x3D34*/ u32 towerChallengeId;
     /*0x3D38*/ struct TrainerTower trainerTower[NUM_TOWER_CHALLENGE_TYPES];
 }; // size: 0x3D68

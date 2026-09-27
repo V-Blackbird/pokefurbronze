@@ -51,6 +51,10 @@ static const u8 sText_Trainer1RecallPkmn2[] = _("{B_TRAINER1_NAME}: {B_OPPONENT_
 static const u8 sText_Trainer1RecallBoth[] = _("{B_TRAINER1_NAME}: {B_OPPONENT_MON1_NAME} and\n{B_OPPONENT_MON2_NAME}, come back!");
 static const u8 sText_Trainer2WinText[] = _("{B_TRAINER2_WIN_TEXT}");
 static const u8 sText_PkmnGainedEXP[] = _("{B_BUFF1} gained{B_BUFF2}\n{B_BUFF3} EXP. Points!\p");
+static const u8 sText_RogueMonDrainedPP[] = _("{B_ATK_NAME_WITH_PREFIX} used\nPSYCHIC!\pIt drained {B_BUFF1}'s\n{B_BUFF2}'s PP...");
+static const u8 sText_RogueMonHurtAlly[] = _("{B_ATK_NAME_WITH_PREFIX} used \nEXTRASENSORY!\pIt got used against\n{B_BUFF1}...");
+// Separate string from the generic trainer-win text so it can be reworded independently.
+static const u8 sText_RogueMonBattleWon[] = _("Rogue POKéMON defeated\n{B_TRAINER1_CLASS} {B_TRAINER1_NAME}'s {B_OPPONENT_MON2_NAME}!\p");
 static const u8 sText_EmptyString4[] = _("");
 static const u8 sText_ABoosted[] = _(" a boosted");
 static const u8 sText_PkmnGrewToLv[] = _("{B_BUFF1} grew to\nLV. {B_BUFF2}!{WAIT_SE}\p");
@@ -381,7 +385,12 @@ static const u8 sText_OutOfSafariBalls[] = _("{PLAY_SE SE_DING_DONG}ANNOUNCER: Y
 static const u8 sText_WildPkmnAppeared[] = _("Wild {B_OPPONENT_MON1_NAME} appeared!\p");
 static const u8 sText_WildPkmnAppeared2[] = _("Wild {B_OPPONENT_MON1_NAME} appeared!\p");
 static const u8 sText_WildPkmnAppearedPause[] = _("Wild {B_OPPONENT_MON1_NAME} appeared!{PAUSE 127}");
+// Starter's own intro text -- same wording as sText_WildPkmnAppearedPause above (still used
+// as-is for BATTLE_TYPE_OLD_MAN_TUTORIAL), but waiting for player input (\p) like every other
+// battle type's own intro message, rather than auto-advancing after a fixed pause.
+static const u8 sText_WildPkmnAppearedStarter[] = _("Wild {B_OPPONENT_MON1_NAME} appeared!\p");
 static const u8 sText_TwoWildPkmnAppeared[] = _("Wild {B_OPPONENT_MON1_NAME} and\n{B_OPPONENT_MON2_NAME} appeared!\p");
+static const u8 sText_PkmnGoneRogue[] = _("{B_OPPONENT_MON1_NAME} gone rogue!\p");
 static const u8 sText_GhostAppearedCantId[] = _("The GHOST appeared!\pDarn!\nThe GHOST can't be ID'd!\p");
 static const u8 sText_TheGhostAppeared[] = _("The GHOST appeared!\p");
 static const u8 sText_SilphScopeUnveil[] = _("SILPH SCOPE unveiled the GHOST's\nidentity!");
@@ -898,7 +907,10 @@ const u8 *const gBattleStringsTable[BATTLESTRINGS_COUNT - BATTLESTRINGS_TABLE_ST
     [STRINGID_NOWWATCHCLOSELY - BATTLESTRINGS_TABLE_START]               = sText_NowWatchClosely,
     [STRINGID_AREYOUREADYVILL - BATTLESTRINGS_TABLE_START]               = sText_AreYouReadyVill,
     [STRINGID_PLAYERUSED - BATTLESTRINGS_TABLE_START]                    = sText_PlayerUsed,
-    [STRINGID_WAITEDFORTHAT - BATTLESTRINGS_TABLE_START]                 = sText_WaitedForThat
+    [STRINGID_WAITEDFORTHAT - BATTLESTRINGS_TABLE_START]                 = sText_WaitedForThat,
+    [STRINGID_ROGUEMONDRAINEDPP - BATTLESTRINGS_TABLE_START]             = sText_RogueMonDrainedPP,
+    [STRINGID_ROGUEMONHURTALLY - BATTLESTRINGS_TABLE_START]              = sText_RogueMonHurtAlly,
+    [STRINGID_ROGUEMONBATTLEWON - BATTLESTRINGS_TABLE_START]             = sText_RogueMonBattleWon
 };
 
 const u16 gMissStringIds[] =
@@ -1560,7 +1572,13 @@ void BufferStringBattle(u16 stringId)
     switch (stringId)
     {
     case STRINGID_INTROMSG: // first battle msg
-        if (gBattleTypeFlags & BATTLE_TYPE_TRAINER)
+        if (gBattleTypeFlags & BATTLE_TYPE_ROGUE)
+        {
+            // Checked ahead of the plain BATTLE_TYPE_TRAINER branch below even though that bit
+            // is also set for this battle type -- presents like a wild encounter.
+            stringPtr = sText_PkmnGoneRogue;
+        }
+        else if (gBattleTypeFlags & BATTLE_TYPE_TRAINER)
         {
             if (gBattleTypeFlags & BATTLE_TYPE_LINK)
             {
@@ -1597,7 +1615,7 @@ void BufferStringBattle(u16 stringId)
             else if (gBattleTypeFlags & BATTLE_TYPE_OLD_MAN_TUTORIAL)
                 stringPtr = sText_WildPkmnAppearedPause;
             else if (gBattleTypeFlags & BATTLE_TYPE_STARTER)
-                stringPtr = sText_WildPkmnAppearedPause;
+                stringPtr = sText_WildPkmnAppearedStarter;
             else
                 stringPtr = sText_WildPkmnAppeared;
         }

@@ -269,6 +269,7 @@ void HandleInputChooseMove(void);
 // opponent controller
 void SetControllerToOpponent(void);
 void OpponentBufferExecCompleted(void);
+void StartOpponentMonSendOutAnimNoTrainer(u8 battlerId);
 
 // safari controller
 void SetControllerToSafari(void);

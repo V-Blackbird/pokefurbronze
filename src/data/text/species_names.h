@@ -418,6 +418,7 @@ const u8 gSpeciesNames[][POKEMON_NAME_LENGTH + 1] = {
     [SPECIES_GILANG] = _("GILAN"),
     [SPECIES_EVEREST] = _("EVEREST"),
     [SPECIES_EVERESTL] = _("EVEREST"),
+    [SPECIES_EVANLYN] = _("EVANLYN"),
     [SPECIES_LEAFEON] = _("LEAFEON"),
     [SPECIES_GLACEON] = _("GLACEON"),
 };

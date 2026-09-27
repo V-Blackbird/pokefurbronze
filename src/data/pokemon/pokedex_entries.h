@@ -5119,6 +5119,19 @@ const struct PokedexEntry gPokedexEntries[] =
         .trainerScale = 257,
         .trainerOffset = 0,
     },
+    // Espeon fabular variant -- clone of NATIONAL_DEX_ESPEON's entry (no flavor text authored yet).
+    [NATIONAL_DEX_EVANLYN] =
+    {
+        .categoryName = _("SUN"),
+        .height = 9,
+        .weight = 265,
+        .description = gEspeonPokedexText,
+        .unusedDescription = gEspeonPokedexTextUnused,
+        .pokemonScale = 363,
+        .pokemonOffset = 12,
+        .trainerScale = 256,
+        .trainerOffset = -2,
+    },
     [NATIONAL_DEX_LEAFEON] =
     {
         .categoryName = _("VERDANT"),

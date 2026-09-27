@@ -797,6 +797,10 @@ static const u16 sDexCategory_UrbanPkmn_Page15[] = {
     SPECIES_EVERESTL,
 };
 
+static const u16 sDexCategory_UrbanPkmn_Page16[] = {
+    SPECIES_EVANLYN,
+};
+
 static const u16 sDexCategory_RarePkmn_Page1[] = {
     SPECIES_UNOWN,
 };
@@ -993,6 +997,7 @@ static const struct PokedexCategoryPage sDexCategory_UrbanPkmn[] = {
     DEX_CATEGORY(UrbanPkmn_Page13),
     DEX_CATEGORY(UrbanPkmn_Page14),
     DEX_CATEGORY(UrbanPkmn_Page15),
+    DEX_CATEGORY(UrbanPkmn_Page16),
 };
 
 static const struct PokedexCategoryPage sDexCategory_RarePkmn[] = {

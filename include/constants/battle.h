@@ -66,6 +66,8 @@
 #define BATTLE_TYPE_LEGENDARY_FRLG     (1 << 18) // Used in pokeemerald as BATTLE_TYPE_ARENA.
 #define BATTLE_TYPE_TRAINER_TOWER      (1 << 19) // Used in pokeemerald as BATTLE_TYPE_FACTORY.
 #define BATTLE_TYPE_STARTER            (1 << 20) // Custom battle type for starter battles
+#define BATTLE_TYPE_ROGUE              (1 << 21) // Looks like a wild encounter but is secretly a real trainer battle (StartRogueMonBattle).
+#define BATTLE_TYPE_EVANLYN            (1 << 22) // Evanlyn's own rogue battle -- always paired with BATTLE_TYPE_ROGUE.
 
 #define IS_BATTLE_TYPE_GHOST_WITHOUT_SCOPE(flags) ((flags) & BATTLE_TYPE_GHOST && !((flags) & BATTLE_TYPE_GHOST_UNVEILED))
 #define IS_BATTLE_TYPE_GHOST_WITH_SCOPE(flags) ((flags) & BATTLE_TYPE_GHOST && (flags) & BATTLE_TYPE_GHOST_UNVEILED)

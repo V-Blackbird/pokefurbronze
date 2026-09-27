@@ -18,6 +18,7 @@ void DecompressTrainerBackPalette(u16 a1, u8 a2);
 void BattleGfxSfxDummy3(u8 gender);
 void FreeTrainerFrontPicPaletteAndTile(u16 frontPicId);
 bool8 BattleLoadAllHealthBoxesGfx(u8 state);
+void BattleLoadAllHealthBoxesGfxAtOnce(void);
 void LoadBattleBarGfx(u8 arg0);
 bool8 BattleInitAllSprites(u8 *state, u8 *battlerId);
 void ClearSpritesHealthboxAnimData(void);

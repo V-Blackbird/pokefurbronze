@@ -548,7 +548,7 @@ static void Cmd_monbg(void)
         battlerId = gBattleAnimAttacker;
     else
         battlerId = gBattleAnimTarget;
-    
+
     // Move designated battler to background
     if (IsBattlerSpriteVisible(battlerId))
     {

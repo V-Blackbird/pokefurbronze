@@ -2095,6 +2095,12 @@ const struct MonCoords gMonBackPicCoords[] =
         .size = MON_COORDS_SIZE(48, 64),
         .y_offset = 0,
     },
+    // Clone of SPECIES_ESPEON's coords.
+    [SPECIES_EVANLYN] =
+    {
+        .size = MON_COORDS_SIZE(56, 48),
+        .y_offset = 11,
+    },
     [SPECIES_LEAFEON] =
     {
         .size = MON_COORDS_SIZE(48, 64),

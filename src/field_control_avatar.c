@@ -21,6 +21,7 @@
 #include "quest_log.h"
 #include "safari_zone.h"
 #include "script.h"
+#include "string_util.h"
 #include "start_menu.h"
 #include "trainer_see.h"
 #include "vs_seeker.h"
@@ -55,6 +56,9 @@ static bool8 TryStartCoordEventScript(struct MapPosition * position);
 static bool8 TryStartMiscWalkingScripts(u16 metatileBehavior);
 static bool8 TryStartStepCountScript(u16 metatileBehavior);
 static void UpdateHappinessStepCounter(void);
+static void UpdateRogueMonLockStepCounter(void);
+static bool8 ShouldAnnounceRogueMonCalmedDown(void);
+static bool8 ShouldAnnounceRogueMonTamed(void);
 static bool8 UpdatePoisonStepCounter(void);
 static bool8 CheckStandardWildEncounter(u32 metatileAttributes);
 static bool8 TrySetUpWalkIntoSignpostScript(struct MapPosition * position, u16 metatileBehavior, u8 playerDirection);
@@ -654,6 +658,7 @@ static bool8 TryStartStepCountScript(u16 metatileBehavior)
         return FALSE;
 
     UpdateHappinessStepCounter();
+    UpdateRogueMonLockStepCounter();
 
     if (!(gPlayerAvatar.flags & PLAYER_AVATAR_FLAG_FORCED) && !MetatileBehavior_IsForcedMovementTile(metatileBehavior))
     {
@@ -671,6 +676,16 @@ static bool8 TryStartStepCountScript(u16 metatileBehavior)
         {
             IncrementGameStat(GAME_STAT_HATCHED_EGGS);
             ScriptContext_SetupScript(EventScript_EggHatch);
+            return TRUE;
+        }
+        else if (ShouldAnnounceRogueMonCalmedDown())
+        {
+            ScriptContext_SetupScript(EventScript_RogueMonCalmedDown);
+            return TRUE;
+        }
+        else if (ShouldAnnounceRogueMonTamed())
+        {
+            ScriptContext_SetupScript(EventScript_RogueMonTamed);
             return TRUE;
         }
     }
@@ -700,6 +715,58 @@ static void UpdateHappinessStepCounter(void)
             mon++;
         }
     }
+}
+
+// Counts down VAR_EVANLYN_LOCK_STEPS (set to 512 by GiveMonToPlayer, pokemon.c, at the moment a
+// rogue mon -- BATTLE_TYPE_EVANLYN -- is caught) once per overworld step, unlocking it for battle
+// once it hits 0. Only does anything while a rogue mon is actually locked, so it's a no-op the
+// rest of the game.
+static void UpdateRogueMonLockStepCounter(void)
+{
+    u16 stepsRemaining = VarGet(VAR_EVANLYN_LOCK_STEPS);
+    if (stepsRemaining != 0)
+        VarSet(VAR_EVANLYN_LOCK_STEPS, stepsRemaining - 1);
+}
+
+// One-shot field messages marking a rogue mon's (BATTLE_TYPE_EVANLYN) two taming milestones --
+// FLAG_EVANLYN_ANNOUNCED_* makes sure each only ever plays once, and both buffer her nickname into
+// gStringVar1 for their EventScript's {STR_VAR_1} (data/event_scripts.s).
+static bool8 ShouldAnnounceRogueMonCalmedDown(void)
+{
+    s8 slot;
+
+    if (FlagGet(FLAG_EVANLYN_ANNOUNCED_CALMED_DOWN) || VarGet(VAR_EVANLYN_LOCK_STEPS) != 0)
+        return FALSE;
+    slot = GetRogueMonPartySlot();
+    if (slot < 0)
+        return FALSE;
+
+    FlagSet(FLAG_EVANLYN_ANNOUNCED_CALMED_DOWN);
+    GetMonData(&gPlayerParty[slot], MON_DATA_NICKNAME, gStringVar1);
+    StringGet_Nickname(gStringVar1);
+    return TRUE;
+}
+
+static bool8 ShouldAnnounceRogueMonTamed(void)
+{
+    s8 slot;
+    u8 friendship, goalFriendship;
+
+    if (FlagGet(FLAG_EVANLYN_ANNOUNCED_TAMED))
+        return FALSE;
+    slot = GetRogueMonPartySlot();
+    if (slot < 0)
+        return FALSE;
+
+    friendship = GetMonData(&gPlayerParty[slot], MON_DATA_FRIENDSHIP, NULL);
+    goalFriendship = gSpeciesInfo[GetMonData(&gPlayerParty[slot], MON_DATA_SPECIES, NULL)].friendship;
+    if (friendship < goalFriendship)
+        return FALSE;
+
+    FlagSet(FLAG_EVANLYN_ANNOUNCED_TAMED);
+    GetMonData(&gPlayerParty[slot], MON_DATA_NICKNAME, gStringVar1);
+    StringGet_Nickname(gStringVar1);
+    return TRUE;
 }
 
 void ClearPoisonStepCounter(void)

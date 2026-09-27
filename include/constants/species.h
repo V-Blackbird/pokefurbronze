@@ -427,7 +427,9 @@
 #define SPECIES_GILANG 418
 #define SPECIES_EVEREST 419
 #define SPECIES_EVERESTL 420
-#define SPECIES_EGG 421
+// Espeon fabular variant (196.1) -- see sFractionalDexEntries, src/pokedex.c.
+#define SPECIES_EVANLYN 421
+#define SPECIES_EGG 422
 
 #define NUM_SPECIES SPECIES_EGG
 

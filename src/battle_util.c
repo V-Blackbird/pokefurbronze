@@ -25,6 +25,7 @@
 #include "constants/hold_effects.h"
 #include "constants/battle_move_effects.h"
 #include "constants/battle_script_commands.h"
+#include "constants/opponents.h"
 
 #define SOUND_MOVES_END 0xFFFF
 
@@ -3140,6 +3141,35 @@ static bool32 IsBattlerModernFatefulEncounter(u8 battlerId)
     return GetMonData(&gPlayerParty[gBattlerPartyIndexes[battlerId]], MON_DATA_MODERN_FATEFUL_ENCOUNTER, NULL);
 }
 
+// Picks a random party slot other than the current attacker's own, requiring it to actually be
+// occupied and not already fainted. Returns -1 if no such slot exists (e.g. every other party
+// member has fainted or the party is otherwise empty).
+static s8 GetRandomEligibleAllySlot(void)
+{
+    u8 candidates[PARTY_SIZE];
+    u8 count = 0;
+    u8 i;
+    u8 ownSlot = gBattlerPartyIndexes[gBattlerAttacker];
+
+    for (i = 0; i < PARTY_SIZE; i++)
+    {
+        if (i == ownSlot)
+            continue;
+        if (GetMonData(&gPlayerParty[i], MON_DATA_SPECIES, NULL) != SPECIES_NONE
+         && GetMonData(&gPlayerParty[i], MON_DATA_HP, NULL) != 0)
+            candidates[count++] = i;
+    }
+    if (count == 0)
+        return -1;
+    return candidates[Random() % count];
+}
+
+// Distinguishes Evanlyn specifically from any other rogue mon, via otName (otId is shared by all).
+static bool8 IsRogueMonEvanlyn(u8 battlerId)
+{
+    return StringCompare(gBattleMons[battlerId].otName, gTrainers[TRAINER_HELEN_EVANLYN].trainerName) == 0;
+}
+
 u8 IsMonDisobedient(void)
 {
     s32 rnd;
@@ -3151,7 +3181,140 @@ u8 IsMonDisobedient(void)
     if (GetBattlerSide(gBattlerAttacker) == B_SIDE_OPPONENT)
         return 0;
 
-    if (IsBattlerModernFatefulEncounter(gBattlerAttacker)) // only false if illegal Mew or Deoxys
+    if (IsRogueMonOtId(gBattleMons[gBattlerAttacker].otId))
+    {
+        // Rogue mons disobey based on friendship vs their own species' base friendship, not badges.
+        s8 partySlot;
+        u8 friendship = GetMonData(&gPlayerParty[gBattlerPartyIndexes[gBattlerAttacker]], MON_DATA_FRIENDSHIP, NULL);
+        u8 goalFriendship = gSpeciesInfo[gBattleMons[gBattlerAttacker].species].friendship;
+        bool8 isEvanlyn = IsRogueMonEvanlyn(gBattlerAttacker);
+
+        if (friendship >= goalFriendship)
+            return 0;
+        if (Random() % goalFriendship >= goalFriendship - friendship)
+            return 0; // obeys normally this turn
+
+        // Below is a richer disobedience pool than vanilla's badge-tiered ladder (which at low
+        // levels degenerates to almost always "loafing around"): the four usual outcomes, plus two
+        // "actively malicious" ones fitting a psychic mon that resents anything living being near
+        // it -- draining a random OTHER party member's PP, or lashing out to hurt one. Both only
+        // ever target an occupied, non-fainted slot other than herself (her own self-harm is the
+        // separate "hits itself" outcome below) -- if no such ally exists, they fall back to
+        // loafing instead of doing nothing silently.
+        switch (Random() % 6)
+        {
+        case 0: // drain up to 5 PP from a random ally's random move -- Evanlyn only, other rogue mons just loaf
+            if (!isEvanlyn)
+            {
+                gBattleCommunication[MULTISTRING_CHOOSER] = Random() & (NUM_LOAF_STRINGS - 1);
+                gBattlescriptCurrInstr = BattleScript_MoveUsedLoafingAround;
+                return 1;
+            }
+            partySlot = GetRandomEligibleAllySlot();
+            if (partySlot >= 0)
+            {
+                u8 eligibleMoves[MAX_MON_MOVES];
+                u8 moveCount = 0;
+                s32 moveSlot;
+                for (moveSlot = 0; moveSlot < MAX_MON_MOVES; moveSlot++)
+                {
+                    if (GetMonData(&gPlayerParty[partySlot], MON_DATA_PP1 + moveSlot, NULL) != 0)
+                        eligibleMoves[moveCount++] = moveSlot;
+                }
+                if (moveCount != 0)
+                {
+                    u8 chosenMove = eligibleMoves[Random() % moveCount];
+                    u8 pp = GetMonData(&gPlayerParty[partySlot], MON_DATA_PP1 + chosenMove, NULL);
+                    pp = (pp > 5) ? (pp - 5) : 0;
+                    SetMonData(&gPlayerParty[partySlot], MON_DATA_PP1 + chosenMove, &pp);
+                    PREPARE_MOVE_BUFFER(gBattleTextBuff2, GetMonData(&gPlayerParty[partySlot], MON_DATA_MOVE1 + chosenMove, NULL));
+                    PREPARE_MON_NICK_BUFFER(gBattleTextBuff1, gBattlerAttacker, partySlot);
+                    gBattlescriptCurrInstr = BattleScript_RogueMonDrainedPP;
+                    return 1;
+                }
+                // Ally has no PP left to drain -- fall back to loafing instead of a garbage message.
+                gBattleCommunication[MULTISTRING_CHOOSER] = Random() & (NUM_LOAF_STRINGS - 1);
+                gBattlescriptCurrInstr = BattleScript_MoveUsedLoafingAround;
+                return 1;
+            }
+            // no eligible ally -- fall back to loafing
+            gBattleCommunication[MULTISTRING_CHOOSER] = Random() & (NUM_LOAF_STRINGS - 1);
+            gBattlescriptCurrInstr = BattleScript_MoveUsedLoafingAround;
+            return 1;
+        case 1: // hurt a random ally for 1/4 its max HP -- non-Evanlyn rogue mons also hurt themselves (case 4's formula)
+            partySlot = GetRandomEligibleAllySlot();
+            if (partySlot >= 0)
+            {
+                u16 hp = GetMonData(&gPlayerParty[partySlot], MON_DATA_HP, NULL);
+                u16 dmg = GetMonData(&gPlayerParty[partySlot], MON_DATA_MAX_HP, NULL) / 4;
+                if (dmg == 0)
+                    dmg = 1;
+                if (dmg >= hp)
+                {
+                    u32 status = STATUS1_NONE;
+                    hp = 0;
+                    SetMonData(&gPlayerParty[partySlot], MON_DATA_STATUS, &status); // clear status on faint, same as a field-poison faint
+                }
+                else
+                {
+                    hp -= dmg;
+                }
+                SetMonData(&gPlayerParty[partySlot], MON_DATA_HP, &hp);
+                PREPARE_MON_NICK_BUFFER(gBattleTextBuff1, gBattlerAttacker, partySlot);
+                if (isEvanlyn)
+                {
+                    gBattlescriptCurrInstr = BattleScript_RogueMonHurtAlly;
+                    return 1;
+                }
+                gBattleMoveDamage = CalculateBaseDamage(&gBattleMons[gBattlerAttacker], &gBattleMons[gBattlerAttacker], MOVE_POUND, 0, 40, 0, gBattlerAttacker, gBattlerAttacker);
+                gBattlerTarget = gBattlerAttacker;
+                gBattlescriptCurrInstr = BattleScript_RogueMonHurtAllyAndSelf;
+                gHitMarker |= HITMARKER_UNABLE_TO_USE_MOVE;
+                return 2;
+            }
+            // no eligible ally -- fall back to loafing
+            gBattleCommunication[MULTISTRING_CHOOSER] = Random() & (NUM_LOAF_STRINGS - 1);
+            gBattlescriptCurrInstr = BattleScript_MoveUsedLoafingAround;
+            return 1;
+        case 3: // falls asleep, if able -- otherwise falls through to loafing
+            if (!(gBattleMons[gBattlerAttacker].status1 & STATUS1_ANY)
+             && gBattleMons[gBattlerAttacker].ability != ABILITY_VITAL_SPIRIT
+             && gBattleMons[gBattlerAttacker].ability != ABILITY_INSOMNIA)
+            {
+                gBattlescriptCurrInstr = BattleScript_IgnoresAndFallsAsleep;
+                return 1;
+            }
+            // fall through
+        case 2: // loafing around
+            gBattleCommunication[MULTISTRING_CHOOSER] = Random() & (NUM_LOAF_STRINGS - 1);
+            gBattlescriptCurrInstr = BattleScript_MoveUsedLoafingAround;
+            return 1;
+        case 4: // hits itself in confusion
+            gBattleMoveDamage = CalculateBaseDamage(&gBattleMons[gBattlerAttacker], &gBattleMons[gBattlerAttacker], MOVE_POUND, 0, 40, 0, gBattlerAttacker, gBattlerAttacker);
+            gBattlerTarget = gBattlerAttacker;
+            gBattlescriptCurrInstr = BattleScript_IgnoresAndHitsItself;
+            gHitMarker |= HITMARKER_UNABLE_TO_USE_MOVE;
+            return 2;
+        default: // uses a random move instead, hitting the foe via that move's own normal targeting
+            calc = CheckMoveLimitations(gBattlerAttacker, gBitTable[gCurrMovePos], MOVE_LIMITATIONS_ALL);
+            if (calc == 0xF) // all moves unusable -- fall back to loafing
+            {
+                gBattleCommunication[MULTISTRING_CHOOSER] = Random() & (NUM_LOAF_STRINGS - 1);
+                gBattlescriptCurrInstr = BattleScript_MoveUsedLoafingAround;
+                return 1;
+            }
+            do
+            {
+                gCurrMovePos = gChosenMovePos = Random() & (MAX_MON_MOVES - 1);
+            } while (gBitTable[gCurrMovePos] & calc);
+            gCalledMove = gBattleMons[gBattlerAttacker].moves[gCurrMovePos];
+            gBattlescriptCurrInstr = BattleScript_IgnoresAndUsesRandomMove;
+            gBattlerTarget = GetMoveTarget(gCalledMove, NO_TARGET_OVERRIDE);
+            gHitMarker |= HITMARKER_DISOBEDIENT_MOVE;
+            return 2;
+        }
+    }
+    else if (IsBattlerModernFatefulEncounter(gBattlerAttacker)) // only false if illegal Mew or Deoxys
     {
         if (!IsOtherTrainer(gBattleMons[gBattlerAttacker].otId, gBattleMons[gBattlerAttacker].otName))
             return 0;

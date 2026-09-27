@@ -8,6 +8,7 @@
 #include "load_save.h"
 #include "safari_zone.h"
 #include "quest_log.h"
+#include "quest_log_milestone_battle.h"
 #include "script.h"
 #include "script_pokemon_util.h"
 #include "strings.h"
@@ -33,6 +34,8 @@
 #include "constants/songs.h"
 #include "constants/pokemon.h"
 #include "constants/trainers.h"
+#include "constants/opponents.h"
+#include "constants/quest_log_milestones.h"
 
 enum {
     TRANSITION_TYPE_NORMAL,
@@ -66,6 +69,7 @@ static u8 GetWildBattleTransition(void);
 static u8 GetTrainerBattleTransition(void);
 static void CB2_EndScriptedWildBattle(void);
 static void CB2_EndMarowakBattle(void);
+static void CB2_EndRogueMonBattle(void);
 static bool32 IsPlayerDefeated(u32 battleOutcome);
 static void CB2_EndTrainerBattle(void);
 static const u8 *GetIntroSpeechOfApproachingTrainer(void);
@@ -342,11 +346,61 @@ void StartStarterBattle(void)
 
     // Create the enemy Pokémon
     CreateMaleMon(&gEnemyParty[0], starterSpecies, 5); // Adjust level/nature as needed
+    // This battle is a cosmetic re-enactment -- the real starter was already handed to the player
+    // (givemon) and nicknamed (if chosen) earlier in the same script sequence, well before this
+    // battle ever starts. Without this, the cosmetic opponent here shows up nameless/default
+    // instead of reflecting the real party mon's own chosen nickname.
+    {
+        u8 nickname[POKEMON_NAME_LENGTH + 1];
+        GetMonData(&gPlayerParty[0], MON_DATA_NICKNAME, nickname);
+        SetMonData(&gEnemyParty[0], MON_DATA_NICKNAME, nickname);
+    }
     gMain.savedCallback = CB2_ReturnToFieldContinueScriptPlayMapMusic; // Or your own callback if needed
     gBattleTypeFlags = BATTLE_TYPE_STARTER; // Your custom battle type
     CreateBattleStartTask(GetWildBattleTransition(), 0);
     IncrementGameStat(GAME_STAT_TOTAL_BATTLES);
     IncrementGameStat(GAME_STAT_WILD_BATTLES);
+}
+
+// Evanlyn's owner's reveal line, shown on a player win via sTrainerADefeatSpeech.
+static const u8 sText_EvanlynOwnerReveal[] = _("Whew...\nThat was close...");
+// Fallback reveal line for any other BATTLE_TYPE_ROGUE trainer.
+static const u8 sText_RogueMonOwnerRevealGeneric[] = _("Heh...\nYou got me there.");
+
+// Plays like a wild encounter but is secretly a real trainer battle, with the trainer revealing
+// themselves afterward. Reads the trainer ID from a script var.
+void StartRogueMonBattle(void)
+{
+    LockPlayerFieldControls();
+    gTrainerBattleOpponent_A = VarGet(VAR_0x8004);
+    sTrainerADefeatSpeech = (gTrainerBattleOpponent_A == TRAINER_HELEN_EVANLYN)
+        ? (u8 *)sText_EvanlynOwnerReveal
+        : (u8 *)sText_RogueMonOwnerRevealGeneric;
+    gMain.savedCallback = CB2_EndRogueMonBattle;
+    gBattleTypeFlags = BATTLE_TYPE_TRAINER | BATTLE_TYPE_ROGUE;
+    if (gTrainerBattleOpponent_A == TRAINER_HELEN_EVANLYN)
+        gBattleTypeFlags |= BATTLE_TYPE_EVANLYN;
+    CreateBattleStartTask(GetTrainerBattleTransition(), 0);
+    IncrementGameStat(GAME_STAT_TOTAL_BATTLES);
+    IncrementGameStat(GAME_STAT_TRAINER_BATTLES);
+}
+
+static void CB2_EndRogueMonBattle(void)
+{
+    CpuFill16(0, (void *)BG_PLTT, BG_PLTT_SIZE);
+    ResetOamRange(0, 128);
+    if (IsPlayerDefeated(gBattleOutcome) == TRUE)
+    {
+        VarSet(VAR_EVANLYN_OUTCOME, 3);
+        SetMainCallback2(CB2_WhiteOut);
+    }
+    else
+    {
+        VarSet(VAR_EVANLYN_OUTCOME, (gBattleOutcome == B_OUTCOME_CAUGHT) ? 1 : 2);
+        VarSet(VAR_0x8004, MILESTONE_EVANLYN_BATTLE);
+        TriggerQuestLogMilestone();
+        SetMainCallback2(CB2_ReturnToFieldContinueScriptPlayMapMusic);
+    }
 }
 
 void StartMarowakBattle(void)

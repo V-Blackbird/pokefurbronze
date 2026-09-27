@@ -216,6 +216,22 @@ bool8 QuestLogScenePlaybackIsEnding(void);
 void SetQuestLogEvent_Arrived(void);
 bool8 QuestLog_ShouldEndSceneOnMapChange(void);
 void QuestLog_AdvancePlayhead_(void);
+void QuestLog_AbortPlayback_(void);
+// Reinterprets a battle-type questLog[] slot's own objectEvents[] memory in place as a
+// QuestLogMilestone -- see the definition (quest_log.c) and QuestLogScene's own comment
+// (global.h) for why.
+struct QuestLogMilestone *QL_GetSceneBattleSnapshot(u8 sceneIndex);
+// Records a wild-encounter quest log scene as a battle recreation instead of the normal
+// script/object-event recording -- called from TrySetQuestLogBattleEvent (quest_log_battle.c)
+// in place of SetQuestLogEvent(QL_EVENT_DEFEATED_WILD_MON, ...).
+void QL_RecordBattleSnapshotScene(const struct QuestLogMilestone *data);
+// Test scaffolding only: verifies the fix for the "stale RecordSceneEnd corrupts an unrelated
+// slot" bug (an overworld scene still being recorded when a battle snapshot hijacks a different
+// slot) -- see the definition (quest_log.c) for the full scenario. Non-destructive: backs up and
+// restores everything it touches. Reports PASS/FAIL into gStringVar4 for the calling script to
+// display. No real trigger site calls this.
+void DebugTestQuestLogRecordingFix(void);
+void CopyDescriptionWindowTiles(u8 windowId);
 void QuestLog_InitPalettesBackup(void);
 void QL_InitSceneObjectsAndActions(void);
 u8 GetQuestLogStartType(void);

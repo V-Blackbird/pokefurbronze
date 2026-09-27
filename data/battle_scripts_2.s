@@ -104,6 +104,7 @@ BattleScript_SafariNoIncGameStat::
 	setbyte gBattleCommunication, 0
 	displaydexinfo
 BattleScript_CaughtPokemonSkipNewDex::
+	jumpifbattletype BATTLE_TYPE_ROGUE, BattleScript_CaughtPokemonSkipNickname
 	printstring STRINGID_GIVENICKNAMECAPTURED
 	waitstate
 	setbyte gBattleCommunication, 0
@@ -117,6 +118,15 @@ BattleScript_CaughtPokemonSkipNickname::
 	givecaughtmon
 BattleScript_CaughtPokemonDone::
 	setbyte gBattleOutcome, B_OUTCOME_CAUGHT
+	jumpifbattletype BATTLE_TYPE_ROGUE, BattleScript_RogueMonCaughtReveal
+	finishturn
+
+@ Catching bypasses the normal win-reveal path, so splice the same reveal in here too.
+BattleScript_RogueMonCaughtReveal::
+	trainerslidein BS_ATTACKER
+	waitstate
+	printstring STRINGID_TRAINER1LOSETEXT
+	waitmessage B_WAIT_TIME_LONG
 	finishturn
 
 BattleScript_OldMan_Pokedude_CaughtMessage::

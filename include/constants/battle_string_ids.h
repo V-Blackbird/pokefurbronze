@@ -389,8 +389,11 @@
 #define STRINGID_STARTERPKMNFLED 388
 #define STRINGID_PLAYERUSED 389
 #define STRINGID_WAITEDFORTHAT 390
+#define STRINGID_ROGUEMONDRAINEDPP 391
+#define STRINGID_ROGUEMONHURTALLY 392
+#define STRINGID_ROGUEMONBATTLEWON 393
 
-#define BATTLESTRINGS_COUNT     391
+#define BATTLESTRINGS_COUNT     394
 
 // This is the string id that gBattleStringsTable starts with.
 // String ids before this (e.g. STRINGID_INTROMSG) are not in the table,

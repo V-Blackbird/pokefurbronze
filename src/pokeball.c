@@ -19,6 +19,7 @@ static void SpriteCB_PlayerMonSendOut_1(struct Sprite *sprite);
 static void SpriteCB_PlayerMonSendOut_2(struct Sprite *sprite);
 static void SpriteCB_OpponentMonSendOut_1(struct Sprite *sprite);
 static void SpriteCB_OpponentMonSendOut_2(struct Sprite *sprite);
+static void SpriteCB_OpponentMonSendOutNoMotion(struct Sprite *sprite);
 static void SpriteCB_BallThrow(struct Sprite *sprite);
 static void SpriteCB_BallThrow_ReachMon(struct Sprite *sprite);
 static void SpriteCB_BallThrow_StartShrinkMon(struct Sprite *sprite);
@@ -418,11 +419,29 @@ static void Task_DoPokeballSendOutAnim(u8 taskId)
         gSprites[ballSpriteId].callback = SpriteCB_PlayerMonSendOut_1;
         break;
     case POKEBALL_OPPONENT_SENDOUT:
-        gSprites[ballSpriteId].x = GetBattlerSpriteCoord(battlerId, BATTLER_COORD_X) + 24;
-        gSprites[ballSpriteId].y = GetBattlerSpriteCoord(battlerId, BATTLER_COORD_Y) - 16;
         gBattlerTarget = battlerId;
         gSprites[ballSpriteId].data[0] = 0;
-        gSprites[ballSpriteId].callback = SpriteCB_OpponentMonSendOut_1;
+        // BATTLE_TYPE_ROGUE only: true vanilla "no motion" release (see
+        // SpriteCB_OpponentMonSendOutNoMotion's own comment) instead of the arc-toss every other
+        // trainer battle uses -- matches the ball having already slid in and settled in place
+        // during this battle type's own intro, rather than being thrown from off-screen. Needs
+        // its own, DIFFERENT spawn position too: "+24, -16" is the arc-throw's own deliberately
+        // elevated/offset starting point (confirmed from the original tutorial screenshots this
+        // was derived from -- true vanilla, pre-arc-toss-hack, used "+0, +24" instead), meant to
+        // give the arc motion room to fall into the real resting spot. With no motion applied at
+        // all, using that same elevated point just leaves the ball sitting in the wrong place.
+        if (gBattleTypeFlags & BATTLE_TYPE_ROGUE)
+        {
+            gSprites[ballSpriteId].x = GetBattlerSpriteCoord(battlerId, BATTLER_COORD_X);
+            gSprites[ballSpriteId].y = GetBattlerSpriteCoord(battlerId, BATTLER_COORD_Y) + 24;
+            gSprites[ballSpriteId].callback = SpriteCB_OpponentMonSendOutNoMotion;
+        }
+        else
+        {
+            gSprites[ballSpriteId].x = GetBattlerSpriteCoord(battlerId, BATTLER_COORD_X) + 24;
+            gSprites[ballSpriteId].y = GetBattlerSpriteCoord(battlerId, BATTLER_COORD_Y) - 16;
+            gSprites[ballSpriteId].callback = SpriteCB_OpponentMonSendOut_1;
+        }
         break;
     default:
         gBattlerTarget = GetBattlerAtPosition(B_POSITION_OPPONENT_LEFT);
@@ -1074,6 +1093,27 @@ static void SpriteCB_OpponentMonSendOut_2(struct Sprite *sprite)
 }
 
 #undef HIBYTE
+
+// Reconstructed from the original, single SpriteCB_OpponentMonSendOut this project's own past
+// edit (per the tutorial that split it into SpriteCB_OpponentMonSendOut_1/_2 above, adding the
+// arc-toss motion used project-wide today) deleted outright rather than kept as an unused
+// alternative -- confirmed via the user's own screenshot of that tutorial's "before" state. True
+// vanilla behavior: no motion at all, ball just sits wherever it was placed for 15 frames then
+// opens. Used only by BATTLE_TYPE_ROGUE (see the callback selection below) so every other
+// trainer battle's own arc-toss send-out is completely unaffected.
+static void SpriteCB_OpponentMonSendOutNoMotion(struct Sprite *sprite)
+{
+    sprite->data[0]++;
+    if (sprite->data[0] > 15)
+    {
+        sprite->data[0] = 0;
+        if (IsDoubleBattle() && gBattleSpritesDataPtr->animationData->introAnimActive
+         && sprite->sBattler == GetBattlerAtPosition(B_POSITION_OPPONENT_RIGHT))
+            sprite->callback = SpriteCB_ReleaseMon2FromBall;
+        else
+            sprite->callback = SpriteCB_ReleaseMonFromBall;
+    }
+}
 
 #undef sBattler
 

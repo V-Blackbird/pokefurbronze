@@ -8,6 +8,7 @@
 #include "tm_case.h"
 #include "berry_pouch.h"
 #include "quest_log.h"
+#include "quest_log_milestones.h"
 #include "wild_encounter.h"
 #include "event_data.h"
 #include "mail_data.h"
@@ -100,6 +101,7 @@ void ResetMenuAndMonGlobals(void)
     ResetTMCaseCursorPos();
     BerryPouch_CursorResetToTop();
     ResetQuestLog();
+    ResetQuestLogMilestones();
     SeedWildEncounterRng(Random());
     ResetSpecialVars();
 }

@@ -11,8 +11,12 @@
 #define QL_PLAYBACK_STATE_ACTION_END         3
 #define QL_PLAYBACK_STATE_RECORDING_NO_DELAY 4
 
-#define QL_START_NORMAL 1
-#define QL_START_WARP   2
+#define QL_START_NORMAL          1
+#define QL_START_WARP            2
+// A battle-recreation scene -- QuestLogScene.objectEvents is reinterpreted in place as a
+// QuestLogMilestone instead (QL_GetSceneBattleSnapshot, quest_log.c). Needs no warp-vs-standing
+// placement, so reuses startType instead of a separate tag field.
+#define QL_START_BATTLE_SNAPSHOT 3
 
 // gGlobalFieldTintMode
 #define QL_TINT_NONE              0

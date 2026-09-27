@@ -419,6 +419,7 @@ const struct CompressedSpriteSheet gMonBackPicTable[] =
     SPECIES_SPRITE(GILANG, gMonBackPic_Glaceon),
     SPECIES_SPRITE(EVEREST, gMonBackPic_Eevee),
     SPECIES_SPRITE(EVERESTL, gMonBackPic_Leafeon),
+    SPECIES_SPRITE(EVANLYN, gMonBackPic_Espeon),
     SPECIES_SPRITE(LEAFEON, gMonBackPic_Leafeon),
     SPECIES_SPRITE(GLACEON, gMonBackPic_Glaceon),
     SPECIES_SPRITE(EGG, gMonFrontPic_Egg),

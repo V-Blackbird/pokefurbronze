@@ -1071,7 +1071,20 @@ static void TradeMons(u8 playerPartyIdx, u8 partnerPartyIdx)
     // Eggs use Friendship to track egg cycles, so don't set this on Eggs.
     friendship = 70;
     if (!GetMonData(playerMon, MON_DATA_IS_EGG))
-        SetMonData(playerMon, MON_DATA_FRIENDSHIP, &friendship);
+    {
+        // A rogue mon keeps its EVs/status through a trade for free (whole-struct swap above), but
+        // friendship resets to 0 on trade if she hasn't reached her taming goal yet.
+        u16 species = GetMonData(playerMon, MON_DATA_SPECIES, NULL);
+        if (IsRogueMon(playerMon) && GetMonData(playerMon, MON_DATA_FRIENDSHIP, NULL) < gSpeciesInfo[species].friendship)
+        {
+            friendship = 0;
+            SetMonData(playerMon, MON_DATA_FRIENDSHIP, &friendship);
+        }
+        else if (!IsRogueMon(playerMon))
+        {
+            SetMonData(playerMon, MON_DATA_FRIENDSHIP, &friendship);
+        }
+    }
 
     // Associate your partner's mail with the Pokemon they sent over.
     if (partnerMail != MAIL_NONE)

@@ -392,6 +392,7 @@ gCryTable::
 	cry Cry_Flareon2
     cry Cry_Glaceon
     cry Cry_Leafeon
+    cry Cry_Espeon2
 
 	.align 2
 gCryTable_Reverse::
@@ -787,3 +788,4 @@ gCryTable_Reverse::
 	cry_reverse Cry_Flareon2
     cry_reverse Cry_Glaceon
     cry_reverse Cry_Leafeon
+    cry_reverse Cry_Espeon2

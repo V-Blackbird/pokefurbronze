@@ -7,6 +7,7 @@ void StartWildBattle(void);
 void StartRoamerBattle(void);
 void StartOldManTutorialBattle(void);
 void StartStarterBattle(void);
+void StartRogueMonBattle(void);
 void StartScriptedWildBattle(void);
 void StartMarowakBattle(void);
 void StartSouthernIslandBattle(void);

@@ -399,8 +399,13 @@ static void Task_RushInjuredPokemonToCenter(u8 taskId)
         PutWindowTilemap(windowId);
         CopyWindowToVram(windowId, COPYWIN_FULL);
 
-        // Scene changes if last heal location was the player's house
-        loc = GetHealLocation(HEAL_LOCATION_PALLET_TOWN);
+        // Scene changes if last heal location was the player's house -- HEAL_LOCATION_HOME is
+        // this hack's own custom home location (MAP_KAILO_TOWN_PLAYERS_HOUSE_2F); the vanilla
+        // HEAL_LOCATION_PALLET_TOWN this used to check is a separate, vestigial location
+        // (MAP_PALLET_TOWN_PLAYERS_HOUSE_1F) that never matches lastHealLocation for this hack's
+        // own home, so this scene never played -- always fell through to the Pokémon Center
+        // variant instead, even when correctly warping the player home.
+        loc = GetHealLocation(HEAL_LOCATION_HOME);
         if (gSaveBlock1Ptr->lastHealLocation.mapGroup == loc->mapGroup
          && gSaveBlock1Ptr->lastHealLocation.mapNum == loc->mapNum
          && gSaveBlock1Ptr->lastHealLocation.warpId == WARP_ID_NONE

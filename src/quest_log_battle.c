@@ -5,7 +5,10 @@
 #include "link.h"
 #include "overworld.h"
 #include "quest_log.h"
+#include "quest_log_milestones.h"
 #include "constants/trainers.h"
+#include "constants/opponents.h"
+#include "constants/moves.h"
 
 static void GetLinkMultiBattlePlayerIndexes(s32 *, s32 *);
 
@@ -13,9 +16,7 @@ void TrySetQuestLogBattleEvent(void)
 {
     if (!(gBattleTypeFlags & (BATTLE_TYPE_LINK | BATTLE_TYPE_OLD_MAN_TUTORIAL | BATTLE_TYPE_POKEDUDE)) && (gBattleOutcome == B_OUTCOME_WON || gBattleOutcome == B_OUTCOME_CAUGHT))
     {
-        // Why allocate both of these? Only one will ever be used at a time
         struct QuestLogEvent_TrainerBattle * trainerData = Alloc(sizeof(*trainerData));
-        struct QuestLogEvent_WildBattle * wildData = Alloc(sizeof(*wildData));
         u16 eventId;
         u16 playerEndingHP;
         u16 playerMaxHP;
@@ -41,8 +42,8 @@ void TrySetQuestLogBattleEvent(void)
             if (gBattleTypeFlags & BATTLE_TYPE_DOUBLE)
             {
                 trainerData->speciesOpponent = gBattleResults.lastOpponentSpecies;
-                
-                // Decide which of the pokemon on the player's side to mention as the victor
+
+                // Which of the player's mons to mention as the victor.
                 if (GetBattlerSide(gBattleStruct->lastAttackerToFaintOpponent) == B_SIDE_PLAYER)
                     trainerData->speciesPlayer = gBattleMons[gBattleStruct->lastAttackerToFaintOpponent].species;
                 else if (gBattleMons[GetBattlerAtPosition(0)].hp != 0)
@@ -62,7 +63,7 @@ void TrySetQuestLogBattleEvent(void)
             }
             trainerData->mapSec = GetCurrentRegionMapSectionId();
 
-            // Calculate fractional HP loss (determines flavor text, e.g. "handily" vs "somehow" defeated trainer)
+            // Fractional HP loss drives the flavor text ("handily" vs "somehow" defeated trainer).
             trainerData->hpFractionId = 0;
             if (playerEndingHP < playerMaxHP / 3 * 2)
                 trainerData->hpFractionId++;
@@ -73,21 +74,74 @@ void TrySetQuestLogBattleEvent(void)
         }
         else
         {
-            if (gBattleOutcome == B_OUTCOME_WON)
-            {
-                wildData->defeatedSpecies = GetMonData(gEnemyParty, MON_DATA_SPECIES);
-                wildData->caughtSpecies = SPECIES_NONE;
-            }
-            else // gBattleOutcome == B_OUTCOME_CAUGHT
-            {
-                wildData->defeatedSpecies = SPECIES_NONE;
-                wildData->caughtSpecies = GetMonData(gEnemyParty, MON_DATA_SPECIES);
-            }
-            wildData->mapSec = GetCurrentRegionMapSectionId();
-            SetQuestLogEvent(QL_EVENT_DEFEATED_WILD_MON, (const u16 *)wildData);
+            // Records a battle-recreation scene instead of the normal wild-battle flavor text.
+            QL_RecordBattleSnapshotScene(&gLatestBattleMilestoneData);
         }
         Free(trainerData);
-        Free(wildData);
+    }
+}
+
+// Captures the outcome of every qualifying real battle, mirroring TrySetQuestLogBattleEvent's own condition.
+void CaptureLatestBattleMilestoneData(void)
+{
+    if (!(gBattleTypeFlags & (BATTLE_TYPE_LINK | BATTLE_TYPE_OLD_MAN_TUTORIAL | BATTLE_TYPE_POKEDUDE)) && (gBattleOutcome == B_OUTCOME_WON || gBattleOutcome == B_OUTCOME_CAUGHT))
+    {
+        struct QuestLogMilestone *data = &gLatestBattleMilestoneData;
+        // Whichever party slot is active in the opponent's battler position -- NOT always slot 0.
+        u8 enemyPartyIndex = gBattlerPartyIndexes[GetBattlerAtPosition(B_POSITION_OPPONENT_LEFT)];
+
+        *data = (struct QuestLogMilestone){};
+
+        data->species = GetMonData(&gEnemyParty[enemyPartyIndex], MON_DATA_SPECIES);
+        data->otId = GetMonData(&gEnemyParty[enemyPartyIndex], MON_DATA_OT_ID);
+        data->personality = GetMonData(&gEnemyParty[enemyPartyIndex], MON_DATA_PERSONALITY);
+        data->level = GetMonData(&gEnemyParty[enemyPartyIndex], MON_DATA_LEVEL);
+        GetMonData(&gEnemyParty[enemyPartyIndex], MON_DATA_NICKNAME, data->nickname);
+
+        data->trainerId = (gBattleTypeFlags & BATTLE_TYPE_TRAINER) ? gTrainerBattleOpponent_A : TRAINER_NONE;
+        data->wasCaught = (gBattleOutcome == B_OUTCOME_CAUGHT);
+        data->mapSec = GetCurrentRegionMapSectionId();
+
+        // Player never faints on a win, so its live HP here is accurate.
+        data->playerHP = gBattleMons[GetBattlerAtPosition(B_POSITION_PLAYER_LEFT)].hp;
+        data->playerMaxHP = gBattleMons[GetBattlerAtPosition(B_POSITION_PLAYER_LEFT)].maxHP;
+
+        // Player's own mon identity (MILESTONE_TYPE_BATTLE only; unused by starter-catch).
+        {
+            u8 playerPartyIndex = gBattlerPartyIndexes[GetBattlerAtPosition(B_POSITION_PLAYER_LEFT)];
+
+            data->playerSpecies = GetMonData(&gPlayerParty[playerPartyIndex], MON_DATA_SPECIES);
+            data->playerOtId = GetMonData(&gPlayerParty[playerPartyIndex], MON_DATA_OT_ID);
+            data->playerPersonality = GetMonData(&gPlayerParty[playerPartyIndex], MON_DATA_PERSONALITY);
+            data->playerLevel = GetMonData(&gPlayerParty[playerPartyIndex], MON_DATA_LEVEL);
+            GetMonData(&gPlayerParty[playerPartyIndex], MON_DATA_NICKNAME, data->playerNickname);
+
+            // Needed alongside playerExp so the milestone scene can recompute max HP for the pre-KO snapshot.
+            data->playerHpIV = GetMonData(&gPlayerParty[playerPartyIndex], MON_DATA_HP_IV);
+            data->playerHpEV = GetMonData(&gPlayerParty[playerPartyIndex], MON_DATA_HP_EV);
+
+            // A catch never triggers Cmd_getexp, so QL_GetPreExpGain would be stale -- use live EXP instead.
+            data->playerExp = data->wasCaught
+                ? GetMonData(&gPlayerParty[playerPartyIndex], MON_DATA_EXP)
+                : QL_GetPreExpGain();
+        }
+
+        // If it fainted, live HP is trivially 0, so use the rolling pre-faint capture instead.
+        data->opponentMaxHP = gBattleMons[GetBattlerAtPosition(B_POSITION_OPPONENT_LEFT)].maxHP;
+        if (data->wasCaught)
+        {
+            data->opponentHP = gBattleMons[GetBattlerAtPosition(B_POSITION_OPPONENT_LEFT)].hp;
+            data->causeType = MILESTONE_CAUSE_MOVE;
+            data->finishingMove = MOVE_NONE;
+            // Cmd_handleballthrow already stamped the catching ball onto MON_DATA_POKEBALL.
+            data->ballId = ItemIdToBallId(GetMonData(&gEnemyParty[enemyPartyIndex], MON_DATA_POKEBALL, NULL));
+        }
+        else
+        {
+            data->opponentHP = QL_GetPreFaintHP(1);
+            data->causeType = QL_GetPreFaintCauseType(1);
+            data->finishingMove = (data->causeType == MILESTONE_CAUSE_MOVE) ? gBattleResults.lastUsedMovePlayer : MOVE_NONE;
+        }
     }
 }
 

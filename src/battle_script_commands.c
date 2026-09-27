@@ -18,6 +18,7 @@
 #include "party_menu.h"
 #include "trainer_pokemon_sprites.h"
 #include "field_specials.h"
+#include "quest_log_milestones.h"
 #include "battle.h"
 #include "battle_message.h"
 #include "battle_anim.h"
@@ -1816,6 +1817,11 @@ static void Cmd_datahpupdate(void)
                 }
                 else
                 {
+                    // Capture HP right before it's zeroed by fainting — read again at battle-end
+                    // by CaptureLatestBattleMilestoneData, since post-battle HP for the loser is
+                    // trivially 0. Always overwritten on every faint, so whatever's here when the
+                    // battle actually ends naturally reflects the last (real) knockout.
+                    QL_RecordPreFaintHP(gActiveBattler, gBattleMons[gActiveBattler].hp, gHitMarker & HITMARKER_PASSIVE_DAMAGE);
                     gHpDealt = gBattleMons[gActiveBattler].hp;
                     gBattleMons[gActiveBattler].hp = 0;
                 }
@@ -3139,6 +3145,10 @@ static void Cmd_getexp(void)
         {
             gBattleScripting.getexpState++;
             gBattleStruct->givenExpMons |= gBitTable[gBattlerPartyIndexes[gBattlerFainted]];
+            // Snapshot the player's own active mon's EXP right before this KO's gain gets applied
+            // below -- QL_RecordPreExpGain (quest_log_milestones.c), mirrors QL_RecordPreFaintHP's
+            // own "capture right before the mutation" pattern for the milestone recap system.
+            QL_RecordPreExpGain(GetMonData(&gPlayerParty[gBattlerPartyIndexes[GetBattlerAtPosition(B_POSITION_PLAYER_LEFT)]], MON_DATA_EXP));
         }
         break;
     case 1: // calculate experience points to redistribute
@@ -3235,7 +3245,8 @@ static void Cmd_getexp(void)
                     if (gBattleTypeFlags & BATTLE_TYPE_TRAINER)
                         gBattleMoveDamage = (gBattleMoveDamage * 150) / 100;
                     if (IsTradedMon(&gPlayerParty[gBattleStruct->expGetterMonId])
-                     && !(gBattleTypeFlags & BATTLE_TYPE_POKEDUDE))
+                     && !(gBattleTypeFlags & BATTLE_TYPE_POKEDUDE)
+                     && !IsRogueMon(&gPlayerParty[gBattleStruct->expGetterMonId])) // already fully EV trained -- no need to double-dip on a second power boost
                     {
                         gBattleMoveDamage = (gBattleMoveDamage * 150) / 100;
                         i = STRINGID_ABOOSTED;
@@ -9477,7 +9488,8 @@ static void Cmd_handleballthrow(void)
         MarkBattlerForControllerExec(gActiveBattler);
         gBattlescriptCurrInstr = BattleScript_GhostBallDodge;
     }
-    else if (gBattleTypeFlags & BATTLE_TYPE_TRAINER)
+    // Rogue mons present as catchable even though BATTLE_TYPE_TRAINER is set.
+    else if ((gBattleTypeFlags & BATTLE_TYPE_TRAINER) && !(gBattleTypeFlags & BATTLE_TYPE_ROGUE))
     {
         BtlController_EmitBallThrowAnim(BUFFER_A, BALL_TRAINER_BLOCK);
         MarkBattlerForControllerExec(gActiveBattler);
@@ -9670,7 +9682,13 @@ static void Cmd_trysetcaughtmondexflags(void)
     u16 species = GetMonData(&gEnemyParty[0], MON_DATA_SPECIES, NULL);
     u32 personality = GetMonData(&gEnemyParty[0], MON_DATA_PERSONALITY, NULL);
 
-    if (GetSetPokedexFlag(SpeciesToNationalPokedexNum(species), FLAG_GET_CAUGHT))
+    // Rogue mons skip the "Pokedex data added" cutscene -- it's the owner's already-known mon.
+    if (gBattleTypeFlags & BATTLE_TYPE_ROGUE)
+    {
+        HandleSetPokedexFlag(SpeciesToNationalPokedexNum(species), FLAG_SET_CAUGHT, personality);
+        gBattlescriptCurrInstr = T1_READ_PTR(gBattlescriptCurrInstr + 1);
+    }
+    else if (GetSetPokedexFlag(SpeciesToNationalPokedexNum(species), FLAG_GET_CAUGHT))
     {
         gBattlescriptCurrInstr = T1_READ_PTR(gBattlescriptCurrInstr + 1);
     }

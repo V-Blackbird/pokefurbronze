@@ -1871,6 +1871,10 @@ Cry_Leafeon::
 Cry_Glaceon::
 	.incbin "sound/direct_sound_samples/cries/glaceon.bin"
 
+	.align 2
+Cry_Espeon2::
+	.incbin "sound/direct_sound_samples/cries/espeon.bin"
+
 
 	.align 2
 DirectSoundWaveData_register_noise::

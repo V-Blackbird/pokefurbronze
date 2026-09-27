@@ -2909,7 +2909,13 @@ BattleScript_LinkHandleFaintedMonMultipleEnd::
 	end2
 
 BattleScript_LocalTrainerBattleWon::
+	// Rogue mons get their own win text (STRINGID_ROGUEMONBATTLEWON) instead of the shared one.
+	jumpifbattletype BATTLE_TYPE_ROGUE, BattleScript_RogueMonBattleWonText
 	printstring STRINGID_PLAYERDEFEATEDTRAINER1
+	goto BattleScript_RogueMonBattleWonReveal
+BattleScript_RogueMonBattleWonText::
+	printstring STRINGID_ROGUEMONBATTLEWON
+BattleScript_RogueMonBattleWonReveal::
 	trainerslidein BS_ATTACKER
 	waitstate
 	printstring STRINGID_TRAINER1LOSETEXT
@@ -3029,11 +3035,17 @@ BattleScript_StarterMonFled::
 
 BattleScript_PrintCantRunFromTrainer::
 	jumpifbattletype BATTLE_TYPE_FIRST_BATTLE, BattleScript_LeftoverBirchString
+	jumpifbattletype BATTLE_TYPE_ROGUE, BattleScript_PrintCantEscapeRogueMon
 	printstring STRINGID_NORUNNINGFROMTRAINERS
 	end2
 
 BattleScript_LeftoverBirchString::
 	printstring STRINGID_DONTLEAVEBIRCH
+	end2
+
+// Running is still blocked -- only the wording changes to keep up the wild-encounter presentation.
+BattleScript_PrintCantEscapeRogueMon::
+	printstring STRINGID_CANTESCAPE
 	end2
 
 BattleScript_PrintFailedToRunString::
@@ -4207,6 +4219,24 @@ BattleScript_IgnoresAndFallsAsleep::
 
 BattleScript_IgnoresAndHitsItself::
 	printstring STRINGID_PKMNWONTOBEY
+	waitmessage B_WAIT_TIME_LONG
+	goto BattleScript_DoSelfConfusionDmg
+
+BattleScript_RogueMonDrainedPP::
+	printstring STRINGID_ROGUEMONDRAINEDPP
+	waitmessage B_WAIT_TIME_LONG
+	moveendto MOVEEND_NEXT_TARGET
+	end
+
+BattleScript_RogueMonHurtAlly::
+	printstring STRINGID_ROGUEMONHURTALLY
+	waitmessage B_WAIT_TIME_LONG
+	moveendto MOVEEND_NEXT_TARGET
+	end
+
+// Non-Evanlyn rogue mons also hurt themselves -- chains into the same self-confusion-damage tail.
+BattleScript_RogueMonHurtAllyAndSelf::
+	printstring STRINGID_ROGUEMONHURTALLY
 	waitmessage B_WAIT_TIME_LONG
 	goto BattleScript_DoSelfConfusionDmg
 

@@ -454,4 +454,10 @@ gSpecials::
 	def_special UpdateLoreleiDollCollection
 	def_special LoopWingFlapSound
 	def_special CreateEnemyEventMon
+	def_special TriggerQuestLogMilestone
+	def_special DebugSeedAndShowTestMilestone
+	def_special DebugSeedAndShowTestBattleMilestone
+	def_special DebugSeedAndShowTestBattleCatchMilestone
+	def_special DebugTestQuestLogRecordingFix
+	def_special StartRogueMonBattle
 gSpecialsEnd::

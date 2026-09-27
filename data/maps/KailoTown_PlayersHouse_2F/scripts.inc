@@ -128,9 +128,10 @@ KailoTown_PlayersHouse_2F_EventScript_NoSleep::
 KailoTown_PlayersHouse_2F_EventScript_GB::
   lock
   msgbox KailoTown_PlayersHouse_2F_Text_GB
-  special StartOldManTutorialBattle
+  setvar VAR_0x8004, TRAINER_HELEN_EVANLYN
+  giveitem_msg PalletTown_ProfessorOaksLab_Text_ReceivedFivePokeBalls, ITEM_ULTRA_BALL, 1
+  special StartRogueMonBattle
   waitstate
-  closemessage
   release
   end
 
@@ -158,6 +159,12 @@ KailoTown_PlayersHouse_2F_EventScript_Play::
   closemessage
   applymovement OBJ_EVENT_ID_PLAYER, KailoTown_PlayersHouse_2F_Movement_PlayNES
   waitmovement 0
+  trainerbattle_single TRAINER_BUG_CATCHER_RICK, ViridianForest_Text_RickIntro, ViridianForest_Text_RickDefeat, KailoTown_PlayersHouse_2F_EventScript_AfterRickBattle
+  end
+
+KailoTown_PlayersHouse_2F_EventScript_AfterRickBattle::
+  setvar VAR_0x8004, MILESTONE_IMPORTANT_BATTLE
+  special TriggerQuestLogMilestone
   fadescreen FADE_TO_BLACK
   delay 85
   delay 85

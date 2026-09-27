@@ -419,6 +419,7 @@ const u8 *const gMonFootprintTable[] =
     [SPECIES_GILANG] = gMonFootprint_Glaceon,
     [SPECIES_EVEREST] = gMonFootprint_Eevee,
     [SPECIES_EVERESTL] = gMonFootprint_Leafeon,
+    [SPECIES_EVANLYN] = gMonFootprint_Espeon,
     [SPECIES_LEAFEON] = gMonFootprint_Leafeon,
     [SPECIES_GLACEON] = gMonFootprint_Glaceon,
     [SPECIES_EGG] = gMonFootprint_Bulbasaur,

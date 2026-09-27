@@ -184,6 +184,9 @@
 // Shiny odds
 #define SHINY_ODDS 8 // Actual probability is SHINY_ODDS/65536
 
+// Fixed marker stamped into a rogue mon's OT ID (IsRogueMonOtId). Spells "ROGU" in ASCII.
+#define ROGUE_MON_OT_ID 0x524F4755
+
 #define MAX_LEVEL 100
 
 #define OT_ID_PLAYER_ID       0

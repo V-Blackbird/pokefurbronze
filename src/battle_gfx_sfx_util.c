@@ -462,8 +462,9 @@ void FreeTrainerFrontPicPaletteAndTile(u16 frontPicId)
     FreeSpriteTilesByTag(gTrainerFrontPicTable[frontPicId].tag);
 }
 
-// not used
-static void BattleLoadAllHealthBoxesGfxAtOnce(void)
+// Used by quest_log_milestone_battle.c to load both healthbox sprite sheets/palettes at once
+// outside of a real battle, instead of the state-machine-driven BattleLoadAllHealthBoxesGfx.
+void BattleLoadAllHealthBoxesGfxAtOnce(void)
 {
     u8 numberOfBattlers = 0;
     u8 i;

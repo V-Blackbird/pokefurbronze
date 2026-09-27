@@ -269,8 +269,10 @@
 #define VAR_0x40D8                 0x40D8
 #define VAR_0x40D9                 0x40D9
 #define VAR_0x40DA                 0x40DA
-#define VAR_0x40DB                 0x40DB
-#define VAR_0x40DC                 0x40DC
+// Outcome of the last Evanlyn battle: 0 = never attempted, 1 = caught, 2 = defeated, 3 = player lost.
+#define VAR_EVANLYN_OUTCOME        0x40DB
+// Steps remaining before a caught rogue mon can be sent into battle.
+#define VAR_EVANLYN_LOCK_STEPS     0x40DC
 #define VAR_0x40DD                 0x40DD
 #define VAR_0x40DE                 0x40DE
 #define VAR_0x40DF                 0x40DF

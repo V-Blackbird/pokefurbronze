@@ -7,6 +7,7 @@
 #include "data.h"
 #include "battle.h"
 #include "battle_anim.h"
+#include "battle_main.h"
 #include "item.h"
 #include "event_data.h"
 #include "util.h"
@@ -522,6 +523,7 @@ static const u16 sSpeciesToHoennPokedexNum[NUM_SPECIES - 1] =
     SPECIES_TO_HOENN(GILANG),
     SPECIES_TO_HOENN(EVEREST),
     SPECIES_TO_HOENN(EVERESTL),
+    SPECIES_TO_HOENN(EVANLYN),
 };
 
  // Assigns all species to the National Dex Index (Summary No. for National Dex)
@@ -947,6 +949,7 @@ static const u16 sSpeciesToNationalPokedexNum[NUM_SPECIES - 1] =
     SPECIES_TO_NATIONAL(GILANG),
     SPECIES_TO_NATIONAL(EVEREST),
     SPECIES_TO_NATIONAL(EVERESTL),
+    SPECIES_TO_NATIONAL(EVANLYN),
 };
 
 // Assigns all Hoenn Dex Indexes to a National Dex Index
@@ -1347,6 +1350,7 @@ static const u16 sHoennToNationalOrder[NUM_SPECIES - 1] =
     HOENN_TO_NATIONAL(GILANG),
     HOENN_TO_NATIONAL(EVEREST),
     HOENN_TO_NATIONAL(EVERESTL),
+    HOENN_TO_NATIONAL(EVANLYN),
     HOENN_TO_NATIONAL(OLD_UNOWN_B),
     HOENN_TO_NATIONAL(OLD_UNOWN_C),
     HOENN_TO_NATIONAL(OLD_UNOWN_D),
@@ -3709,9 +3713,70 @@ u8 GiveMonToPlayer(struct Pokemon *mon)
 {
     s32 i;
 
-    SetMonData(mon, MON_DATA_OT_NAME, gSaveBlock2Ptr->playerName);
-    SetMonData(mon, MON_DATA_OT_GENDER, &gSaveBlock2Ptr->playerGender);
-    SetMonData(mon, MON_DATA_OT_ID, gSaveBlock2Ptr->playerTrainerId);
+    // gMain.callback2 == BattleMainCB2 confirms we're genuinely still inside the active battle --
+    // gBattleTypeFlags alone isn't enough, since it's never cleared after a battle ends and stays
+    // set to whatever the last battle used. Without this, GiveMonToPlayer's OTHER callers (e.g.
+    // picking up a Day Care egg, script_pokemon_util.c) would wrongly take this branch too and
+    // corrupt that mon's data ("Bad EGG").
+    if ((gBattleTypeFlags & BATTLE_TYPE_ROGUE) && gMain.callback2 == BattleMainCB2)
+    {
+        // A rogue mon keeps its real owner as its OT instead of becoming the player's own.
+        u8 otGender = (gTrainers[gTrainerBattleOpponent_A].encounterMusic_gender & F_TRAINER_FEMALE) ? FEMALE : MALE;
+        u32 otId = ROGUE_MON_OT_ID;
+        SetMonData(mon, MON_DATA_OT_NAME, gTrainers[gTrainerBattleOpponent_A].trainerName);
+        SetMonData(mon, MON_DATA_OT_GENDER, &otGender);
+
+        // otId is one of the two components (with personality) of the XOR key that encrypts a
+        // BoxPokemon's secure substructures (EVs/IVs/moves/PP/experience/etc, see
+        // EncryptBoxMon/DecryptBoxMon). Changing it with a plain SetMonData/SET32 write, with no
+        // re-keying, leaves those substructures encrypted under the OLD otId while boxMon->otId
+        // now holds the new one -- the very next encrypted-field access (SetBoxMonData, which
+        // verifies the checksum against a decrypt using the CURRENT otId) then decrypts garbage,
+        // fails the checksum check, and permanently flags the mon isBadEgg. Re-keying (decrypt
+        // with the old id, swap it, re-encrypt with the new one) leaves the plaintext -- and
+        // therefore the checksum, which is computed over plaintext -- untouched. Inlined here
+        // (rather than a separate helper) to avoid one extra nested call frame this deep into
+        // battle script execution.
+        DecryptBoxMon(&mon->box);
+        mon->box.otId = otId;
+        // Don't touch personality here -- it also picks substruct order (GetSubstruct), so mutating
+        // it post-hoc (unlike otId) would silently scramble the mon's data with no checksum failure.
+        EncryptBoxMon(&mon->box);
+
+        // Fully EV trained -- the payoff for the "hard work" of taming it (see the lock-steps and
+        // friendship-gated obedience below).
+        {
+            u8 maxEv = MAX_PER_STAT_EVS;
+            SetMonData(mon, MON_DATA_HP_EV, &maxEv);
+            SetMonData(mon, MON_DATA_ATK_EV, &maxEv);
+            SetMonData(mon, MON_DATA_DEF_EV, &maxEv);
+            SetMonData(mon, MON_DATA_SPEED_EV, &maxEv);
+            SetMonData(mon, MON_DATA_SPATK_EV, &maxEv);
+            SetMonData(mon, MON_DATA_SPDEF_EV, &maxEv);
+            CalculateMonStats(mon);
+        }
+
+        // Can't be sent into battle until this many overworld steps have passed (see
+        // GetPartyMenuActionsTypeInBattle/TrySwitchInPokemon, party_menu.c, and
+        // UpdateRogueMonLockStepCounter, field_control_avatar.c).
+        VarSet(VAR_EVANLYN_LOCK_STEPS, 512);
+
+        // CreateBoxMon already gave her the species' normal base friendship (gSpeciesInfo[...]
+        // .friendship) -- a rogue mon starts at 0 instead, since capture doesn't erase whatever
+        // she went through. IsMonDisobedient (battle_util.c) uses her own species' base friendship
+        // as the "back to normal" goal, so taming her means climbing back to where an ordinarily
+        // caught mon of her species would already be, not some arbitrary higher number.
+        {
+            u8 zeroFriendship = 0;
+            SetMonData(mon, MON_DATA_FRIENDSHIP, &zeroFriendship);
+        }
+    }
+    else
+    {
+        SetMonData(mon, MON_DATA_OT_NAME, gSaveBlock2Ptr->playerName);
+        SetMonData(mon, MON_DATA_OT_GENDER, &gSaveBlock2Ptr->playerGender);
+        SetMonData(mon, MON_DATA_OT_ID, gSaveBlock2Ptr->playerTrainerId);
+    }
 
     for (i = 0; i < PARTY_SIZE; i++)
     {
@@ -6023,6 +6088,30 @@ bool8 IsTradedMon(struct Pokemon *mon)
     GetMonData(mon, MON_DATA_OT_NAME, otName);
     otId = GetMonData(mon, MON_DATA_OT_ID, NULL);
     return IsOtherTrainer(otId, otName);
+}
+
+// Identifies a rogue mon by its fixed OT ID marker (trade-safe, unlike the player-relative scheme
+// this replaced). The != GetPlayerTrainerId() guards the ~1-in-4-billion case where a player's own
+// real ID happens to collide with the marker.
+bool8 IsRogueMonOtId(u32 otId)
+{
+    return otId == ROGUE_MON_OT_ID && otId != GetPlayerTrainerId();
+}
+
+bool8 IsRogueMon(struct Pokemon *mon)
+{
+    return IsRogueMonOtId(GetMonData(mon, MON_DATA_OT_ID, NULL));
+}
+
+s8 GetRogueMonPartySlot(void)
+{
+    s32 i;
+    for (i = 0; i < PARTY_SIZE; i++)
+    {
+        if (GetMonData(&gPlayerParty[i], MON_DATA_SPECIES, NULL) != SPECIES_NONE && IsRogueMon(&gPlayerParty[i]))
+            return i;
+    }
+    return -1;
 }
 
 bool8 IsOtherTrainer(u32 otId, u8 *otName)

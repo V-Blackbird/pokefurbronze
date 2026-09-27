@@ -9,6 +9,7 @@
 #include "item.h"
 #include "link.h"
 #include "quest_log.h"
+#include "quest_log_milestones.h"
 #include "party_menu.h"
 #include "pokemon_storage_system.h"
 #include "region_map.h"
@@ -729,18 +730,18 @@ void QuestLogEvents_HandleEndTrainerBattle(void)
 {
     if (sDeferredEvent.id != 0)
     {
-        u16 *resp;
-        if (gQuestLogPlaybackState == QL_PLAYBACK_STATE_STOPPED)
-        {
-            sLastDepartedLocation = 0;
-            QL_StartRecordingAction(sDeferredEvent.id);
-        }
-        UpdateRepeatEventCounter(sDeferredEvent.id);
-        resp = sRecordEventFuncs[sDeferredEvent.id](gQuestLogRecordingPointer, sDeferredEvent.data);
-        gQuestLogRecordingPointer = resp;
-        QL_RecordWait(1);
+        // Full replacement of the normal script/object-event recording for these four event IDs
+        // -- records a battle-recreation scene directly (QL_RecordBattleSnapshotScene) instead of
+        // building the flavor-text QuestLogEvent_TrainerBattle payload sDeferredEvent.data still
+        // holds (now unused, but TryDeferTrainerBattleEvent's own gating of which trainer battles
+        // reach here at all is unchanged). gLatestBattleMilestoneData is still fresh here: this
+        // runs from the same battle-end callback chain (CB2_EndTrainerBattle, battle_setup.c)
+        // that CaptureLatestBattleMilestoneData (battle_main.c) populated it from, with no other
+        // battle able to start in between. Mirrors TrySetQuestLogBattleEvent's own wild-encounter
+        // replacement (quest_log_battle.c) -- same bypass of QL_StartRecordingAction/
+        // sRecordEventFuncs/QL_RecordWait/QL_FinishRecordingScene.
+        QL_RecordBattleSnapshotScene(&gLatestBattleMilestoneData);
         ResetDeferredLinkEvent();
-        QL_FinishRecordingScene();
     }
 }
 

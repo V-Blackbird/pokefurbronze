@@ -5907,6 +5907,10 @@ static u8 GetPartyMenuActionsTypeInBattle(struct Pokemon *mon)
 {
     if (GetMonData(&gPlayerParty[1], MON_DATA_SPECIES) == SPECIES_NONE || GetMonData(mon, MON_DATA_IS_EGG))
         return ACTIONS_SUMMARY_ONLY;
+    // A rogue mon (BATTLE_TYPE_EVANLYN) can't be sent out until VAR_EVANLYN_LOCK_STEPS counts down
+    // to 0 -- same exclusion shape as an Egg, but without touching its species/moves/nickname.
+    else if (IsRogueMon(mon) && VarGet(VAR_EVANLYN_LOCK_STEPS) != 0)
+        return ACTIONS_SUMMARY_ONLY;
     else if (gPartyMenu.action == PARTY_ACTION_SEND_OUT)
         return ACTIONS_SEND_OUT;
     else
@@ -5944,6 +5948,12 @@ static bool8 TrySwitchInPokemon(void)
     if (GetMonData(&gPlayerParty[slot], MON_DATA_IS_EGG))
     {
         StringExpandPlaceholders(gStringVar4, gText_EggCantBattle);
+        return FALSE;
+    }
+    if (IsRogueMon(&gPlayerParty[slot]) && VarGet(VAR_EVANLYN_LOCK_STEPS) != 0)
+    {
+        GetMonNickname(&gPlayerParty[slot], gStringVar1);
+        StringExpandPlaceholders(gStringVar4, gText_RogueMonNotReady);
         return FALSE;
     }
     if (GetPartyIdFromBattleSlot(slot) == gBattleStruct->playerPartyIdx)

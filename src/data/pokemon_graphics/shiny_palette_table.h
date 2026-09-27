@@ -419,6 +419,8 @@ const struct CompressedSpritePalette gMonShinyPaletteTable[] =
     SPECIES_SHINY_PAL(GILANG, gMonPalette_Glaceon),
     SPECIES_SHINY_PAL(EVEREST, gMonPalette_Eevee),
     SPECIES_SHINY_PAL(EVERESTL, gMonPalette_Leafeon),
+    // No dedicated shiny art, same as MARIE/GILAN/EVEREST's family -- reuses the regular palette.
+    SPECIES_SHINY_PAL(EVANLYN, gMonPalette_Espeon),
     SPECIES_SHINY_PAL(LEAFEON, gMonShinyPalette_Leafeon),
     SPECIES_SHINY_PAL(GLACEON, gMonShinyPalette_Glaceon),
     SPECIES_SHINY_PAL(EGG, gMonPalette_Egg),
