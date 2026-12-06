@@ -21,6 +21,8 @@
 *.id0
 *.id1
 *.id2
+*.hwlatfont
+*.fwlatfont
 *.latfont
 *.lz
 *.map
@@ -67,3 +69,4 @@ build-cmake-*/
 .cache/
 CMakeLists.txt
 compile_commands.json
+.porydaw/
