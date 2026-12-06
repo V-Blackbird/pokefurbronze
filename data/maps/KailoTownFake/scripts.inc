@@ -1,11 +1,16 @@
 KailoTownFake_MapScripts::
   map_script MAP_SCRIPT_ON_FRAME_TABLE, KailoTownFake_OnFrame
+  map_script MAP_SCRIPT_ON_TRANSITION, KailoTownFake_OnTransition
   map_script MAP_SCRIPT_ON_LOAD, KailoTownFake_OnLoad
 	.byte 0
 
 KailoTownFake_OnFrame::
   map_script_2 VAR_MAP_SCENE_PALLET_TOWN_PROFESSOR_OAKS_LAB, 0, KailoTownFake_EventScript_IfIntroScript
   .2byte 0
+
+KailoTownFake_OnTransition::
+  setdarkness 8, 11
+  end
 
 KailoTownFake_OnLoad::
   call_if_unset FLAG_IS_INTRO_COMPLETED, KailoTownFake_EventScript_IntroSetup
@@ -23,7 +28,7 @@ KailoTownFake_EventScript_IntroSetup::
 KailoTownFake_EventScript_IntroScript::
   lock
   applymovement LOCALID_DAMIEN, KailoTownFake_Movement_Intro_DamienStart
-  playse SE_THUNDER
+  thunder THUNDER_LONG, SE_THUNDER
   special SpawnCameraObject
   waitmovement 0
   delay 30
@@ -57,12 +62,13 @@ KailoTownFake_EventScript_IntroScript::
   delay 80
   delay 80
   delay 80
-  fadescreen FADE_TO_WHITE
-  fadescreen FADE_FROM_WHITE
-  playse SE_THUNDER
+  thunder THUNDER_LONG, 0
+  delay 40
+  playse SE_THUNDER2
+  delay 10
   playmoncry SPECIES_LUGIA, CRY_MODE_FAINT
   delay 50
-  playse SE_THUNDER2
+  thunder THUNDER_SHORT, SE_THUNDER2
   applymovement LOCALID_DAMIEN, KailoTownFake_Movement_Intro_DamienSuprised
   playse SE_PIN
   delay 80
@@ -78,9 +84,9 @@ KailoTownFake_EventScript_IntroScript::
   delay 50
   addobject LOCALID_JOY
   applymovement LOCALID_JOY, KailoTownFake_Movement_Intro_JoyStart
-  playse SE_THUNDER
+  thunder THUNDER_LONG, SE_THUNDER
   delay 40
-  playse SE_THUNDER2
+  thunder THUNDER_SHORT, SE_THUNDER2
   waitmovement 0
   delay 85
   applymovement LOCALID_VICTOR, KailoTownFake_Movement_Intro_VictorEnd
