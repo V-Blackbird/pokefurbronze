@@ -1312,6 +1312,22 @@
 	.byte 0xa5
 	.endm
 
+	@ Darkens every map palette by level/16, 0 = off. litpal (0-12) is a palette row kept undarkened, e.g. lit windows; 0xFF = none.
+	@ Resets on the next map load.
+	.macro setdarkness level:req, litpal=0xFF
+	setvar VAR_0x8004, \level
+	setvar VAR_0x8005, \litpal
+	special Special_SetFieldDarkness
+	.endm
+
+	@ Flashes the screen and plays a thunder sound effect. Does not wait; use delay to sequence it.
+	@ length: THUNDER_SHORT (quick flash) or THUNDER_LONG (flash that fades out). sound: SE_THUNDER, SE_THUNDER2 or 0 for silent.
+	.macro thunder length:req, sound=SE_THUNDER
+	.byte 0xd5
+	.byte \length
+	.2byte \sound
+	.endm
+
 	@ Enables the overworld task specified by stepCbId (STEP_CB_*). Only 1 can be active at a time. See src/field_tasks.c for more.
 	.macro setstepcallback stepCbId:req
 	.byte 0xa6

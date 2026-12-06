@@ -762,6 +762,7 @@ void LoadMapFromCameraTransition(u8 mapGroup, u8 mapNum)
     ChooseAmbientCrySpecies();
     SetDefaultFlashLevel();
     Overworld_ClearSavedMusic();
+    ResetFieldDarkness();
     RunOnTransitionMapScript();
     TryRegenerateRenewableHiddenItems();
     InitMap();
@@ -799,6 +800,7 @@ static void LoadMapFromWarp(bool32 unused)
         FlagClear(FLAG_SYS_FLASH_ACTIVE);
     SetDefaultFlashLevel();
     Overworld_ClearSavedMusic();
+    ResetFieldDarkness();
     RunOnTransitionMapScript();
     TryRegenerateRenewableHiddenItems();
     UpdateLocationHistoryForRoamer();

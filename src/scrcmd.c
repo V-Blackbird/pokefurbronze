@@ -701,6 +701,15 @@ bool8 ScrCmd_doweather(struct ScriptContext * ctx)
     return FALSE;
 }
 
+bool8 ScrCmd_thunder(struct ScriptContext * ctx)
+{
+    u8 length = ScriptReadByte(ctx);
+    u16 sound = ScriptReadHalfword(ctx);
+
+    ScriptStartThunder(length, sound);
+    return FALSE;
+}
+
 bool8 ScrCmd_setstepcallback(struct ScriptContext * ctx)
 {
     ActivatePerStepCallback(ScriptReadByte(ctx));

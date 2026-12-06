@@ -6,6 +6,7 @@
 #include "field_weather_util.h"
 #include "field_weather_effects.h"
 #include "task.h"
+#include "event_data.h"
 #include "trig.h"
 #include "constants/field_weather.h"
 #include "constants/weather.h"
@@ -46,6 +47,10 @@ static bool8 None_Finish(void);
 static void BuildGammaShiftTables(void);
 static void UpdateWeatherGammaShift(void);
 static void ApplyGammaShift(u8 startPalIndex, u8 numPalettes, s8 gammaIndex);
+static void ApplyFieldDarknessToFadedPals(u8 startPalIndex, u8 numPalettes);
+
+static EWRAM_DATA u8 sFieldDarkness = 0;
+static EWRAM_DATA u8 sFieldLitPalette = 0xFF;
 static void ApplyGammaShiftWithBlend(u8 startPalIndex, u8 numPalettes, s8 gammaIndex, u8 blendCoeff, u16 blendColor);
 static void ApplyDroughtGammaShiftWithBlend(s8 gammaIndex, u8 blendCoeff, u16 blendColor);
 static void FadeInScreenWithWeather(void);
@@ -267,6 +272,9 @@ static void BuildGammaShiftTables(void)
     for (i = 0; i <= 12; i++)
         sBasePaletteGammaTypes[i] = GAMMA_NORMAL;
 
+    if (sFieldLitPalette <= 12)
+        sBasePaletteGammaTypes[sFieldLitPalette] = GAMMA_NONE;
+
     sPaletteGammaTypes = sBasePaletteGammaTypes;
     for (v0 = 0; v0 <= 1; v0++)
     {
@@ -435,7 +443,7 @@ static bool8 FadeInScreen_FogHorizontal(void)
 static void DoNothing(void)
 { }
 
-static void ApplyGammaShift(u8 startPalIndex, u8 numPalettes, s8 gammaIndex)
+static void ApplyGammaShiftInner(u8 startPalIndex, u8 numPalettes, s8 gammaIndex)
 {
     u16 curPalIndex;
     u16 palOffset;
@@ -493,6 +501,56 @@ static void ApplyGammaShift(u8 startPalIndex, u8 numPalettes, s8 gammaIndex)
     }
 }
 
+static void ApplyGammaShift(u8 startPalIndex, u8 numPalettes, s8 gammaIndex)
+{
+    ApplyGammaShiftInner(startPalIndex, numPalettes, gammaIndex);
+    if (sFieldDarkness != 0)
+        ApplyFieldDarknessToFadedPals(startPalIndex, numPalettes);
+}
+
+static u8 DarkenColorChannel(u8 value)
+{
+    return (value * (16 - sFieldDarkness)) >> 4;
+}
+
+static void ApplyFieldDarknessToFadedPals(u8 startPalIndex, u8 numPalettes)
+{
+    u16 palIndex, i;
+
+    for (palIndex = startPalIndex; palIndex < startPalIndex + numPalettes; palIndex++)
+    {
+        if (sPaletteGammaTypes[palIndex] == GAMMA_NONE)
+            continue;
+        for (i = 0; i < 16; i++)
+        {
+            u16 *color = &gPlttBufferFaded[PLTT_ID(palIndex) + i];
+            struct RGBColor c = *(struct RGBColor *)color;
+            *color = (DarkenColorChannel(c.b) << 10) | (DarkenColorChannel(c.g) << 5) | DarkenColorChannel(c.r);
+        }
+    }
+}
+
+void SetFieldDarkness(u8 level, u8 litPalette)
+{
+    sFieldDarkness = (level > 15) ? 15 : level;
+    sFieldLitPalette = litPalette;
+    if (litPalette <= 12)
+        sBasePaletteGammaTypes[litPalette] = GAMMA_NONE;
+    if (FuncIsActiveTask(Task_WeatherMain) && gWeatherPtr->palProcessingState == WEATHER_PAL_STATE_IDLE)
+        ApplyGammaShift(0, 32, gWeatherPtr->gammaIndex);
+}
+
+void ResetFieldDarkness(void)
+{
+    sFieldDarkness = 0;
+    sFieldLitPalette = 0xFF;
+}
+
+void Special_SetFieldDarkness(void)
+{
+    SetFieldDarkness(gSpecialVar_0x8004, gSpecialVar_0x8005);
+}
+
 static void ApplyGammaShiftWithBlend(u8 startPalIndex, u8 numPalettes, s8 gammaIndex, u8 blendCoeff, u16 blendColor)
 {
     u16 palOffset;
@@ -528,9 +586,9 @@ static void ApplyGammaShiftWithBlend(u8 startPalIndex, u8 numPalettes, s8 gammaI
             for (i = 0; i < 16; i++)
             {
                 struct RGBColor baseColor = *(struct RGBColor *)&gPlttBufferUnfaded[palOffset];
-                u8 r = gammaTable[baseColor.r];
-                u8 g = gammaTable[baseColor.g];
-                u8 b = gammaTable[baseColor.b];
+                u8 r = DarkenColorChannel(gammaTable[baseColor.r]);
+                u8 g = DarkenColorChannel(gammaTable[baseColor.g]);
+                u8 b = DarkenColorChannel(gammaTable[baseColor.b]);
 
                 // Apply gamma shift and target blend color to the original color.
                 r += ((rBlend - r) * blendCoeff) >> 4;
@@ -683,6 +741,65 @@ void WeatherBeginGammaFade(u8 gammaIndex, u8 gammaTargetIndex, u8 gammaStepDelay
         WeatherShiftGammaIfPalStateIdle(gammaIndex);
     }
 }
+
+#define tState      data[0]
+#define tLength     data[1]
+#define tSound      data[2]
+#define tTimer      data[3]
+#define tBaseGamma  data[4]
+
+static void Task_ScriptThunder(u8 taskId)
+{
+    s16 *data = gTasks[taskId].data;
+
+    switch (tState)
+    {
+    case 0:
+        if (gWeatherPtr->palProcessingState != WEATHER_PAL_STATE_IDLE)
+            return;
+        tBaseGamma = gWeatherPtr->gammaIndex;
+        WeatherShiftGammaIfPalStateIdle(19);
+        if (tSound != 0)
+            PlaySE(tSound);
+        tTimer = (tLength == THUNDER_LONG) ? 40 : 7;
+        tState++;
+        break;
+    case 1:
+        if (--tTimer > 0)
+            return;
+        if (tLength == THUNDER_LONG)
+        {
+            WeatherBeginGammaFade(19, tBaseGamma, 5);
+            tState++;
+        }
+        else
+        {
+            WeatherShiftGammaIfPalStateIdle(tBaseGamma);
+            DestroyTask(taskId);
+        }
+        break;
+    case 2:
+        if (gWeatherPtr->palProcessingState == WEATHER_PAL_STATE_IDLE)
+            DestroyTask(taskId);
+        break;
+    }
+}
+
+void ScriptStartThunder(u8 length, u16 sound)
+{
+    u8 taskId = CreateTask(Task_ScriptThunder, 80);
+    s16 *data = gTasks[taskId].data;
+
+    tState = 0;
+    tLength = length;
+    tSound = sound;
+}
+
+#undef tState
+#undef tLength
+#undef tSound
+#undef tTimer
+#undef tBaseGamma
 
 void FadeScreen(u8 mode, s8 delay)
 {

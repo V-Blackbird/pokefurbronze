@@ -20,6 +20,10 @@
 #define WEATHER_ROUTE119_CYCLE     20  // unused
 #define WEATHER_ROUTE123_CYCLE     21  // unused
 
+// Used by the thunder script command
+#define THUNDER_SHORT 0
+#define THUNDER_LONG  1
+
 // These are used in maps' coord_weather_event entries.
 // They are not a one-to-one mapping with the engine's
 // internal weather constants above.

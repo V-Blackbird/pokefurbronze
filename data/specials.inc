@@ -460,4 +460,5 @@ gSpecials::
 	def_special DebugSeedAndShowTestBattleCatchMilestone
 	def_special DebugTestQuestLogRecordingFix
 	def_special StartRogueMonBattle
+	def_special Special_SetFieldDarkness
 gSpecialsEnd::
